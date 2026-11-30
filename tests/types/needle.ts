@@ -1,5 +1,5 @@
 import {type Context,type Rigidbody,type Collider} from '@needle-tools/engine';
-import {createNeedleSimulationWorld,type NeedleSimulationAsset} from '@needle-tools/simready/needle';
+import {bindNeedleXRDrag,createNeedleSimulationWorld,type NeedleSimulationAsset} from '@needle-tools/simready/needle';
 import {type PhysicsSnapshot} from '@needle-tools/simready';
 import {type SimreadyRuntime} from '@needle-tools/simready/gltf';
 declare const context:Context,snapshot:PhysicsSnapshot,runtime:SimreadyRuntime;
@@ -13,4 +13,7 @@ const driven:boolean|undefined=asset.joints.get('/Joint')?.setDriveTarget({posit
 const retained:Rigidbody|undefined=host.assets.get(asset.id)?.rigidbodies.get('/Body');
 const gltf=await runtime.createSimulation({world:host});
 const imported:NeedleSimulationAsset=gltf;
+const mechanism=await runtime.createMechanism({dragMode:'point'});
+bindNeedleXRDrag({context,controller:mechanism,root:mechanism.root}).dispose();
+bindNeedleXRDrag({context,controller:imported,pick:()=>null}).dispose();
 void [backend,component,collider,height,driven,retained,imported,gltf.root];

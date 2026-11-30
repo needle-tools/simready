@@ -359,10 +359,10 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
     }
     drag={record,point:new Vector3().copy(position),pivot:p,axis:hinge,initial:value(record),angle:0,rotation:record.rotationDofs.length?rotationValue(record,false):null,frameRotation:q,roll};return true;
    },
-   /** @param {import('three').Vector3Like} position */
+   /** @param {import('three').Vector3Like} position @returns {boolean | void} Point solves report whether the pose advanced. */
    moveDrag(position){
     if(!drag)return;
-    if(typeof drag==='function'){drag(position);return;}
+    if(typeof drag==='function')return drag(position);
     const{record,axis,pivot,point,initial}=drag;let delta;
     if(drag.rotation){const a=point.clone().sub(pivot),b=new Vector3().copy(position).sub(pivot);if(a.lengthSq()<1e-12||b.lengthSq()<1e-12)return;
      const q=new Quaternion().setFromUnitVectors(a.normalize(),b.normalize()),f=drag.frameRotation;

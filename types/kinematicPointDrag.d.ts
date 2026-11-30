@@ -18,7 +18,7 @@ export function driveForceLimit(drive: import("./index.js").PhysicsDrive, angula
  * @param {Map<string,import('./kinematics.js').BodyRecord>} bodies
  * @param {Map<string,JointRecord>} joints @param {Map<string,JointRecord>} parents
  * @param {number} scale Metres per authored unit. @param {()=>void} sync @param {DragDynamics} [dynamics] */
-export function pointDragFactory(core: import("./kinematics-types.js").KinematicsModule, bodies: Map<string, import("./kinematics.js").BodyRecord>, joints: Map<string, JointRecord>, parents: Map<string, JointRecord>, scale: number, sync: () => void, dynamics?: DragDynamics): (path: string, point: import("three").Vector3Like) => (((position: import("three").Vector3Like) => void) & {
+export function pointDragFactory(core: import("./kinematics-types.js").KinematicsModule, bodies: Map<string, import("./kinematics.js").BodyRecord>, joints: Map<string, JointRecord>, parents: Map<string, JointRecord>, scale: number, sync: () => void, dynamics?: DragDynamics): (path: string, point: import("three").Vector3Like) => (((position: import("three").Vector3Like) => boolean | undefined) & {
     edges: import("./kinematics.js").JointRecord[];
 }) | null;
 export type JointRecord = import("./kinematics.js").JointRecord;

@@ -4,9 +4,26 @@ import {rigidSkinHitJoint, updatePickRoots} from './skinPicking.js';
 
 /** @typedef {import('three').Object3D} Object3D */
 /** @typedef {import('three').Camera} Camera */
-/** @typedef {{beginDrag(path:string, point:Vector3, options?:{normal?:Vector3}):boolean, moveDrag(point:Vector3):void, endDrag():void,
+/** @typedef {{beginDrag(path:string, point:Vector3, options?:{normal?:Vector3}):boolean, moveDrag(point:Vector3):boolean|void, endDrag():void,
  * canDrag?:(path:string)=>boolean,
  * bodyForObject?:(object:Object3D,instanceIndex?:number)=>{data:{path:string}}|null|undefined}} PointerDragController */
+
+/** @param {Object3D|null|undefined} scene @param {Raycaster} ray @param {PointerDragController} target */
+export function pickDragBody(scene, ray, target) {
+    if (!scene || !target.bodyForObject) return null;
+    for (const hit of ray.intersectObjects(updatePickRoots(scene), true)) {
+        let visible = true;
+        for (let obj = /** @type {Object3D|null} */ (hit.object); obj; obj = obj.parent) {
+            if (!obj.visible) { visible = false; break; }
+        }
+        if (!visible) continue;
+        const joint = rigidSkinHitJoint(hit);
+        const body = (joint && target.bodyForObject(joint)) ?? target.bodyForObject(hit.object, hit.instanceId);
+        // A visible unbound surface occludes parts behind it.
+        return body ? {path:body.data.path, point:hit.point} : null;
+    }
+    return null;
+}
 
 /**
  * Bind a mechanism or simulation to a canvas. A movable surface captures the
@@ -53,30 +70,13 @@ export function bindPointerDrag({element, camera, controller, root, pick, onDrag
         return view;
     }
 
-    /** @param {Object3D|null|undefined} scene @param {C} target */
-    function pickBody(scene, target) {
-        if (!scene || !target.bodyForObject) return null;
-        for (const hit of ray.intersectObjects(updatePickRoots(scene), true)) {
-            let visible = true;
-            for (let obj = /** @type {Object3D|null} */ (hit.object); obj; obj = obj.parent) {
-                if (!obj.visible) { visible = false; break; }
-            }
-            if (!visible) continue;
-            const joint = rigidSkinHitJoint(hit);
-            const body = (joint && target.bodyForObject(joint)) ?? target.bodyForObject(hit.object, hit.instanceId);
-            // A visible unbound surface occludes parts behind it.
-            return body ? {path:body.data.path, point:hit.point} : null;
-        }
-        return null;
-    }
-
     /** The body under the pointer and its world-space hit, before any controller decision.
      * @param {PointerEvent} event @param {C} target */
     function hitAt(event, target) {
         const view = setRay(event);
         if (!view) return null;
         const frame = getRoot();
-        const hit = pick ? pick(event, ray, target) : pickBody(frame, target);
+        const hit = pick ? pick(event, ray, target) : pickDragBody(frame, ray, target);
         return hit ? {hit, view, frame} : null;
     }
 

@@ -1,8 +1,13 @@
 /** @typedef {import('three').Object3D} Object3D */
 /** @typedef {import('three').Camera} Camera */
-/** @typedef {{beginDrag(path:string, point:Vector3, options?:{normal?:Vector3}):boolean, moveDrag(point:Vector3):void, endDrag():void,
+/** @typedef {{beginDrag(path:string, point:Vector3, options?:{normal?:Vector3}):boolean, moveDrag(point:Vector3):boolean|void, endDrag():void,
  * canDrag?:(path:string)=>boolean,
  * bodyForObject?:(object:Object3D,instanceIndex?:number)=>{data:{path:string}}|null|undefined}} PointerDragController */
+/** @param {Object3D|null|undefined} scene @param {Raycaster} ray @param {PointerDragController} target */
+export function pickDragBody(scene: Object3D | null | undefined, ray: Raycaster, target: PointerDragController): {
+    path: string;
+    point: Vector3;
+} | null;
 /**
  * Bind a mechanism or simulation to a canvas. A movable surface captures the
  * pointer; stationary foreground surfaces and misses leave camera navigation alone.
@@ -45,7 +50,7 @@ export type PointerDragController = {
     beginDrag(path: string, point: Vector3, options?: {
         normal?: Vector3;
     }): boolean;
-    moveDrag(point: Vector3): void;
+    moveDrag(point: Vector3): boolean | void;
     endDrag(): void;
     canDrag?: (path: string) => boolean;
     bodyForObject?: (object: Object3D, instanceIndex?: number) => {

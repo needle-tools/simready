@@ -36,8 +36,8 @@ export function createMechanism({ snapshot, bindVisuals, loadKinematics, dragMod
     beginDrag(path: string, position: import("three").Vector3Like, options?: {
         normal?: import("three").Vector3Like;
     }): boolean;
-    /** @param {import('three').Vector3Like} position */
-    moveDrag(position: import("three").Vector3Like): void;
+    /** @param {import('three').Vector3Like} position @returns {boolean | void} Point solves report whether the pose advanced. */
+    moveDrag(position: import("three").Vector3Like): boolean | void;
     endDrag(): void;
     reset(): void;
     dispose(): void;

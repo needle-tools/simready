@@ -243,6 +243,7 @@ export function pointDragFactory(core, bodies, joints, parents, scale, sync, dyn
                 changed = true;
             }
             if (changed) sync();
+            return changed;
         };
         return Object.assign(move, {edges: drives.map(({edge}) => edge)});
     };

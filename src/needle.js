@@ -27,6 +27,7 @@
 /** @typedef {{context:Context,metersPerUnit?:number,kilogramsPerUnit?:number}} NeedleWorldOptions */
 
 import {createNeedleWorld} from './needle/world.js';
+export {bindNeedleXRDrag} from './needle/xrDrag.js';
 
 /** Create a world that loads SimReady assets into Needle Engine physics. Each part gets Engine components, so raycasts and collision events work. */
 /** @param {NeedleWorldOptions} options @returns {Promise<NeedleSimulationWorld>} */

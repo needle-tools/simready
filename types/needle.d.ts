@@ -1,6 +1,7 @@
 /** Create a world that loads SimReady assets into Needle Engine physics. Each part gets Engine components, so raycasts and collision events work. */
 /** @param {NeedleWorldOptions} options @returns {Promise<NeedleSimulationWorld>} */
 export function createNeedleSimulationWorld(options: NeedleWorldOptions): Promise<NeedleSimulationWorld>;
+export { bindNeedleXRDrag } from "./needle/xrDrag.js";
 export type Context = import("@needle-tools/engine").Context;
 export type Rigidbody = import("@needle-tools/engine").Rigidbody;
 export type Collider = import("@needle-tools/engine").Collider;
