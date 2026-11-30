@@ -125,9 +125,12 @@ test('joint overlays mark the current angle and only finite stops', async () => 
         snapshot.joints[0].limit = {enabled: true, lower, upper};
         const mechanism = await createMechanism({snapshot});
         mechanism.play();
-        const helpers = createJointHelpers({...mechanism, root: new Group()});
+        const helpers = createJointHelpers({...mechanism, root: new Group()}, {radius: joint => joint.child === '/Rotor' ? .012 : .025});
         try {
-            assert.equal(helpers.objects[0].children[0].geometry.attributes.position.count, markers);
+            const {position} = helpers.objects[0].children[0].geometry.attributes;
+            assert.equal(position.count, markers);
+            for (let i = 0; i < position.count; i++)
+                assert.ok(Math.abs(Math.hypot(position.getX(i), position.getY(i), position.getZ(i)) - .012) < 1e-7);
         } finally {
             helpers.dispose();
             mechanism.dispose();

@@ -5,25 +5,26 @@ import {helperGeometry,disposeHelper} from './helperGeometry.js';
 /** @typedef {Pick<import('../kinematics.js').JointRecord,'data'|'sign'|'dof'|'parent'|'child'|'angular'|'lower'|'upper'>} HelperJoint */
 /** Joint axes, stops and angular limits in stage coordinates, from live poses. */
 /** @param {{root:import('three').Object3D,metersPerUnit:number,joints:ReadonlyMap<string,HelperJoint>,bodies:import('../kinematics.js').MechanismBodies,getJointValue(path:string):number|null,isPlaying():boolean}} mechanism
- * @param {{visible?:(path:string,body:string)=>boolean,selected?:(path:string,body:string)=>boolean}} [options]
+ * @param {{visible?:(path:string,body:string)=>boolean,selected?:(path:string,body:string)=>boolean,radius?:number|((joint:HelperJoint)=>number)}} [options] `radius` is in mechanism units.
  * @returns {{objects:import('three').LineSegments<BufferGeometry,import('three').LineBasicMaterial>[],update():void,dispose():void}} */
-export function createJointHelpers(mechanism,{visible=()=>true,selected=()=>false}={}){
- /** @type {Array<{record:HelperJoint,object:import('three').LineSegments<BufferGeometry,import('three').LineBasicMaterial>,markers:import('three').Points<BufferGeometry,import('three').PointsMaterial>}>} */
+export function createJointHelpers(mechanism,{visible=()=>true,selected=()=>false,radius:helperRadius}={}){
+ /** @type {Array<{record:HelperJoint,radius:number,object:import('three').LineSegments<BufferGeometry,import('three').LineBasicMaterial>,markers:import('three').Points<BufferGeometry,import('three').PointsMaterial>}>} */
  const objects=[];
  const unit=new Vector3(1,1,1);
  const unitScale=mechanism.metersPerUnit||1;
- const radius=.08/unitScale;
  for(const record of mechanism.joints.values()){
+  const requested=typeof helperRadius==='function'?helperRadius(record):helperRadius;
+  const radius=typeof requested==='number'&&Number.isFinite(requested)&&requested>0?requested:.08/unitScale;
   const object=helperGeometry('joints',record.data.path,[],false,0x99cc33);
   object.material.opacity=1;
   object.material.depthTest=false;object.renderOrder=1000;object.matrixAutoUpdate=false;
   const markers=helperGeometry('joints',record.data.path,[],true,object.material.color);
   markers.material.depthTest=false;markers.material.size=7;markers.renderOrder=1001;object.add(markers);
   object.userData.simreadyInteractBody=record.child;object.userData.simreadyJointPath=record.data.path;
-  mechanism.root.add(object);objects.push({record,object,markers});
+  mechanism.root.add(object);objects.push({record,radius,object,markers});
  }
  function update(){
-  for(const{record,object,markers}of objects){
+  for(const{record,radius,object,markers}of objects){
    object.visible=selected(record.data.path,record.child)||(visible(record.data.path,record.child)&&mechanism.isPlaying());if(!object.visible)continue;
    const parent=record.parent?mechanism.bodies.get(record.parent)?.body:null;
    const state=[mechanism.getJointValue(record.data.path),...(parent?Object.values(parent.translation()):[]),...(parent?Object.values(parent.rotation()):[])].join(',');
