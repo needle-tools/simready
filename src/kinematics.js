@@ -177,9 +177,15 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
    return parent?{root:parent.root,gain:parent.gain*dep.multiplier,offset:parent.offset*dep.multiplier+dep.offset}:null;
   }
   for(const record of joints.values())if(record.data.mimic){
+   const {joint,multiplier,offset}=record.data.mimic,leader=joints.get(joint);
    const relation=coupling(record);
-   if(!relation||!Number.isFinite(relation.gain)||!Number.isFinite(relation.offset)||record.dof===null||relation.root.dof===null){warn(record.data,'Mimic dependency is cyclic or unavailable.');valid=false;continue;}
-   if(Math.abs(record.initial-(relation.root.initial*relation.gain+relation.offset))>tolerance){warn(record.data,'Authored poses do not satisfy the mimic relationship.');valid=false;}
+   if(!leader||!relation||!Number.isFinite(relation.gain)||!Number.isFinite(relation.offset)||record.dof===null||leader.dof===null||relation.root.dof===null){warn(record.data,'Mimic dependency is cyclic or unavailable.');valid=false;continue;}
+   // Validate each authored pair. Composing the chain amplifies tiny errors in
+   // the root's measured angle, and USD stores the gearing and offset as floats.
+   const scaled=leader.initial*multiplier;
+   const roundoff=(Math.abs(scaled)+Math.abs(offset))*2**-23;
+   const restTolerance=(record.angular?1e-4:tolerance)+Math.abs(multiplier)*(leader.angular?1e-4:tolerance)+roundoff;
+   if(Math.abs(record.initial-(scaled+offset))>restTolerance){warn(record.data,'Authored poses do not satisfy the mimic relationship.');valid=false;}
    if(relation.gain!==0){const a=(record.lower-relation.offset)/relation.gain,b=(record.upper-relation.offset)/relation.gain;
     relation.root.lower=Math.max(relation.root.lower,Math.min(a,b));relation.root.upper=Math.min(relation.root.upper,Math.max(a,b));
     if(relation.root.lower>relation.root.upper){warn(record.data,'Mimic joint limits have no common range.');valid=false;}else setLimits(relation.root);

@@ -98,6 +98,34 @@ test('a revolute rest reference picks the equivalent turn inside limits, includi
     }
 });
 
+test('multi-turn mimic accepts float gearing and still rejects mismatched rest poses', async () => {
+    const snapshot = offsetRotorSnapshot(1), [leader] = snapshot.joints;
+    delete leader.limit;
+    delete leader.drive;
+    leader.referenceAngle = 3600;
+    snapshot.bodies.push({
+        path: '/Follower', position: [1, 0, 0],
+        rotation: [0, 0, Math.sin(Math.PI / 3), Math.cos(Math.PI / 3)], mass: 1,
+    });
+    snapshot.joints.push({
+        path: '/FollowerJoint', type: 'revolute', body1: '/Follower', axis: 'Z',
+        position0: [1, 0, 0], referenceAngle: 1200,
+        mimic: { joint: '/Motor', multiplier: Math.fround(1 / 3), offset: 0 },
+    });
+    const mechanism = await createMechanism({ snapshot });
+    try {
+        assert.deepEqual(mechanism.unsupported, []);
+        assert.equal(mechanism.setJointValue('/Motor', 3780), true);
+        assert.ok(Math.abs(mechanism.getJointValue('/FollowerJoint') - 1260) < .001);
+    } finally { mechanism.dispose(); }
+    snapshot.joints[1].mimic.offset = 2;
+    const mismatched = await createMechanism({ snapshot });
+    try {
+        assert.match(mismatched.unsupported[0].reason, /do not satisfy/);
+        assert.equal(mismatched.setJointValue('/Motor', 3780), false);
+    } finally { mismatched.dispose(); }
+});
+
 test('point dragging a rotor past half a turn respects only authored stops', async () => {
     for (const bounded of [false, true]) {
         const snapshot = offsetRotorSnapshot(1);
