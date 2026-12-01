@@ -284,18 +284,14 @@ pointer interaction. `endDrag()` finishes a gesture without destroying the
 mechanism. `play()` enables dragging; `pause()` stops dragging while keeping the
 controller available.
 
-Joints with authored drives move toward their drive targets when nothing holds them.
-Call `mechanism.update(dt)` once per frame with the elapsed seconds; it returns
-whether a joint moved. Each drive acts as a spring and damper on its own joint,
-moving the inertia that joint carries, within its force limit and with the body's
-authored damping or 0.05 per second for hinges. This is not a physics simulation:
-there is no gravity, no contact and no dynamic coupling between joints.
-
-Posing is deliberate. When a drag or `setJointValue()` moves a driven joint, that value
-becomes its drive target, so the pose holds instead of springing back. Joints you did not
-move keep their authored targets, and `reset()` restores all of them. The snapshot is not
-changed. [Kinematic posing](docs/kinematic-posing.md) explains the choice and how it
-relates to physics dragging.
+Posing starts at the authored rest pose. Releasing a grab or changing a joint value
+engages the authored position springs of the joints that moved, including joints
+moved by a linkage. Joints without a spring keep their set pose.
+`mechanism.update(dt)` advances those springs while nothing is held and returns
+whether any joint moved. Each spring uses the inertia its joint carries, the drive's
+force limit and the body's damping. `reset()` restores the authored rest pose and
+returns the springs to idle. [Kinematic posing](docs/kinematic-posing.md) describes
+the behavior in more detail.
 
 Dispose a controller when unloading or replacing its asset, or when changing
 that asset from joint posing to dynamics. Both controllers move the same parts,

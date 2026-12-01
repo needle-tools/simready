@@ -41,8 +41,10 @@ function setFrame(target,matrix){const p=new Vector3(),q=new Quaternion();matrix
 /** @param {Link} link */
 const rigid=link=>new Matrix4().fromArray(link.matrixWorld);
 
-/** Bounded USD joint manipulation. The optional IK core has no physics/WASM runtime. */
-/** @param {MechanismOptions} options */
+/**
+ * Bounded USD joint manipulation. Authored position springs engage once a pose moves their joints.
+ * @param {MechanismOptions} options
+ */
 export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragMode='joint',framePolicy='preserve-rest'}){
  if(!['strict','preserve-rest'].includes(framePolicy))throw new TypeError('Invalid joint frame policy.');
  snapshot=Object.assign({bodies:[],shapes:[],joints:[],materials:[],groups:[],scenes:[]},snapshot);
@@ -220,52 +222,49 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
    const origin=parent.clone().multiply(frame(record.data,record.sign<0?1:0)),p=new Vector3(),q=new Quaternion();origin.decompose(p,q,new Vector3());
    return {pivot:p,axis:axis(record.data.axis).applyQuaternion(q)};
   }
-  /** Drive targets that posing replaced, in authored units. The snapshot stays unchanged. @type {Map<JointRecord,number>} */
-  const targets=new Map();
-  /** @param {JointRecord} record */
-  const targetOf=record=>targets.get(record)??/** @type {import('./index.js').PhysicsDrive} */(record.data.drive).targetPosition;
-  /** Posing is deliberate, as in Isaac Sim's Robot Poser: a driven joint that a drag or a typed value moved
-   * keeps that value as its drive target, so the pose holds instead of springing back.
-   * @param {Iterable<JointRecord>} records @param {Map<JointRecord,number>} [before] */
-  const keepPose=(records,before)=>{for(const record of records)if(driven.has(record)){const now=value(record);
-   if(!before||Math.abs(now-(before.get(record)??now))>1e-6)targets.set(record,now);}};
   const dynamics={masses,kilograms,jointAxis};
   const beginPointDrag=dragMode==='point'?pointDragFactory(core,bodies,joints,parents,scale,sync,dynamics):null;
-  /** Joints whose authored drive relaxes them toward its target when nothing holds them, with their velocity. */
-  const driven=new Map([...joints.values()].filter(record=>record.data.drive?.enabled&&record.dof!==null&&!record.closure&&!record.data.mimic&&record.lower<record.upper).map(record=>[record,0]));
+  const driveJoints=[...joints.values()].filter(record=>record.data.drive?.enabled&&record.data.drive.stiffness>0&&
+   record.dof!==null&&!record.closure&&!record.data.mimic&&record.lower<record.upper);
+  /** Velocity of each spring activated by a pose. @type {Map<JointRecord,number>} */
+  const activeDrives=new Map();
+  const drivePositions=()=>new Map(driveJoints.map(record=>[record,value(record)]));
+  /** @param {Map<JointRecord,number>} before */
+  function activateMovedDrives(before){
+   for(const [record,previous] of before)if(Math.abs(value(record)-previous)>1e-6){
+    activeDrives.set(record,0);
+   }
+  }
   /** Advance driven joints by `dt` seconds as spring-dampers in joint space: no gravity, contacts or
    * coupled rigid-body dynamics. Returns whether any joint moved. @param {number} dt */
   function relax(dt){
-   if(!playing||!valid||disposed||drag||!(dt>0)||!driven.size)return false;
+   if(!playing||!valid||disposed||drag||!(dt>0)||!activeDrives.size)return false;
    let moved=false;
-   for(const [record,velocity] of driven){
+   for(const [record,velocity] of activeDrives){
     const drive=/** @type {import('./index.js').PhysicsDrive} */(record.data.drive),inertia=effectiveInertia(record,bodies,parents,scale,dynamics);
     if(!(inertia>0))continue;
     // SI coordinates: radians for hinges, metres for sliders.
-    const unit=record.angular?Math.PI/180:scale,current=value(record)*unit,target=targetOf(record)*unit;
-    // Posing holds what it sets: a velocity drive (a motor) runs only in physics, so here it only damps.
-    const targetVelocity=0;
+    const unit=record.angular?Math.PI/180:scale,current=value(record)*unit,target=drive.targetPosition*unit;
     const gain=drive.acceleration?inertia:kilograms*(record.angular?180/Math.PI*scale**2:1);
     const child=body(record.child).data,bodyDamping=record.angular?child.angularDamping??.05:child.linearDamping??0;
     const stiffness=drive.stiffness*gain,damping=drive.damping*gain,limit=driveForceLimit(drive,record.angular,inertia,scale,kilograms);
     // Implicit Euler stays stable for any frame time and stiffness. Beyond its force limit the
     // spring pulls with the limit, like the Rapier motor; its damping stays implicit.
     const saturated=Math.abs(stiffness*(target-current))>limit;
-    const next=saturated?(velocity+dt*(Math.sign(target-current)*limit+damping*targetVelocity)/inertia)/(1+dt*(damping/inertia+bodyDamping))
-     :(velocity+dt*(stiffness*(target-current)+damping*targetVelocity)/inertia)/(1+dt*(damping/inertia+bodyDamping)+dt*dt*stiffness/inertia);
-    if(Math.abs(next)<1e-6&&Math.abs(target-current)<1e-6&&targetVelocity===0){driven.set(record,0);continue;}
+    const next=saturated?(velocity+dt*Math.sign(target-current)*limit/inertia)/(1+dt*(damping/inertia+bodyDamping))
+     :(velocity+dt*stiffness*(target-current)/inertia)/(1+dt*(damping/inertia+bodyDamping)+dt*dt*stiffness/inertia);
+    if(Math.abs(next)<1e-6&&Math.abs(target-current)<1e-6){activeDrives.set(record,0);continue;}
     const before=value(record),requested=(current+dt*next)/unit;
-    if(!setValue(record,requested)){driven.set(record,0);continue;}
+    if(!setValue(record,requested)){activeDrives.set(record,0);continue;}
     const after=value(record);
     // A limit or a constraint that stopped the joint also stops its motion. Joint values are
     // single precision, so only a clear shortfall counts.
     const stopped=requested<=record.lower||requested>=record.upper||Math.abs(after-requested)>1e-3*Math.max(1,Math.abs(requested));
-    driven.set(record,stopped?0:next);
+    activeDrives.set(record,stopped?0:next);
     moved||=Math.abs(after-before)>1e-9;
    }
    return moved;
   }
-  const rest=()=>{for(const record of driven.keys())driven.set(record,0);};
   /** Driven joint values when the current drag began. @type {Map<JointRecord,number>|undefined} */
   let dragStart;
   function closeEnough(){
@@ -315,22 +314,31 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
   }
   return {
    mode:/** @type {const} */('interaction'),bodies,joints,unsupported,adaptations,roots,metersPerUnit:scale,
-   play(){if(!disposed)playing=true;},pause(){playing=false;drag=null;},isPlaying:()=>playing,
-   /** Let joints with authored drives relax toward their targets while nothing holds them.
+   play(){if(!disposed)playing=true;},pause(){playing=false;drag=null;dragStart=undefined;},isPlaying:()=>playing,
+   /** Let posed joints relax toward their authored drive targets while nothing holds them.
     * Call once per frame with the elapsed seconds; returns whether any joint moved.
     * @param {number} [dt] */
    update(dt=0){return relax(dt);},
    /** @param {string} path */
    getJointValue(path){const record=joints.get(path);return record?.dof!==null&&record?value(record):null;},
    /** @param {string} path @param {number} next */
-   setJointValue(path,next){const record=joints.get(path);if(record&&driven.has(record))driven.set(record,0);
-    // every driven joint the move carried along (couplings, closed loops) keeps its new value too
-    const before=new Map([...driven.keys()].map(item=>[item,value(item)]));
-    const ok=!!record&&setValue(record,next);if(ok&&record){keepPose([record]);keepPose(driven.keys(),before);}return ok;},
+   setJointValue(path,next){
+    const record=joints.get(path);if(!record)return false;
+    const before=drivePositions();
+    if(!setValue(record,next))return false;
+    activateMovedDrives(before);
+    return true;
+   },
    /** @param {string} path */
    getJointRotation(path){const record=joints.get(path);return record?.rotationDofs.length?rotationValue(record).toArray():null;},
    /** @param {string} path @param {import('./index.js').PhysicsRotation} next */
-   setJointRotation(path,next){const record=joints.get(path);if(!record?.rotationDofs.length||next.length!==4||!next.every(Number.isFinite)||new Quaternion(...next).lengthSq()<1e-12)return false;return setRotation(record,new Quaternion(...next));},
+   setJointRotation(path,next){
+    const record=joints.get(path);if(!record?.rotationDofs.length||next.length!==4||!next.every(Number.isFinite)||new Quaternion(...next).lengthSq()<1e-12)return false;
+    const before=drivePositions();
+    const ok=setRotation(record,new Quaternion(...next));
+    if(ok)activateMovedDrives(before);
+    return ok;
+   },
    jointForBody,
    /** Whether `beginDrag` would accept this body now. @param {string} path */
    canDrag(path){return playing&&valid&&!disposed&&!!jointForBody(path);},
@@ -341,7 +349,8 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
     * @param {string} path @param {import('three').Vector3Like} position @param {{normal?:import('three').Vector3Like}} [options] */
    beginDrag(path,position,options={}){
     const record=jointForBody(path);if(!playing||!valid||!record)return false;
-    rest();dragStart=new Map([...driven.keys()].map(item=>[item,value(item)]));
+    for(const record of activeDrives.keys())activeDrives.set(record,0);
+    dragStart=drivePositions();
     updatePoses();
     drag=beginPointDrag?.(path,position)??null;
     if(drag)return true;
@@ -379,10 +388,9 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
     setValue(record,initial+delta*record.sign);
    },
    endDrag(){
-    if(typeof drag==='function')keepPose(/** @type {any} */(drag).edges||[],dragStart);
-    else if(drag)keepPose([drag.record],dragStart);
+    if(drag&&dragStart)activateMovedDrives(dragStart);
     drag=null;dragStart=undefined;},
-   reset(){drag=null;dragStart=undefined;playing=false;rest();targets.clear();for(const record of joints.values())if(record.initialRotation)setRawRotation(record,record.initialRotation);else if(record.dof!==null)record.joint.setDoFValue(record.dof,record.initial*record.sign*(record.angular?Math.PI/180:1));updatePoses();binding.reset();},
+   reset(){drag=null;dragStart=undefined;playing=false;activeDrives.clear();for(const record of joints.values())if(record.initialRotation)setRawRotation(record,record.initialRotation);else if(record.dof!==null)record.joint.setDoFValue(record.dof,record.initial*record.sign*(record.angular?Math.PI/180:1));updatePoses();binding.reset();},
    dispose(){if(disposed)return;this.reset();disposed=true;},
   };
  }catch(error){visuals?.reset();throw error;}

@@ -1,5 +1,7 @@
-/** Bounded USD joint manipulation. The optional IK core has no physics/WASM runtime. */
-/** @param {MechanismOptions} options */
+/**
+ * Bounded USD joint manipulation. Authored position springs engage once a pose moves their joints.
+ * @param {MechanismOptions} options
+ */
 export function createMechanism({ snapshot, bindVisuals, loadKinematics, dragMode, framePolicy }: MechanismOptions): Promise<{
     mode: "interaction";
     bodies: Map<string, BodyRecord>;
@@ -11,7 +13,7 @@ export function createMechanism({ snapshot, bindVisuals, loadKinematics, dragMod
     play(): void;
     pause(): void;
     isPlaying: () => boolean;
-    /** Let joints with authored drives relax toward their targets while nothing holds them.
+    /** Let posed joints relax toward their authored drive targets while nothing holds them.
      * Call once per frame with the elapsed seconds; returns whether any joint moved.
      * @param {number} [dt] */
     update(dt?: number): boolean;

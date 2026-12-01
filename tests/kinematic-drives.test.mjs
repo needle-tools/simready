@@ -19,9 +19,10 @@ const torquePerRadian=.01*180/Math.PI;
 
 async function playing(snapshot){const m=await createMechanism({snapshot});m.play();return m;}
 
-test('a drive moves its joint from the rest pose to its target at the drive spring\'s frequency',async()=>{
+test('a drive returns a posed joint to its target at the drive spring\'s frequency',async()=>{
     const m=await playing(lever({angularDamping:0}));
     try{
+        assert.equal(m.setJointValue('/Hinge',10),true);
         const dt=1/240,period=2*Math.PI*Math.sqrt(inertia/torquePerRadian);
         let t=0,crossing=null;
         while(t<period&&crossing===null){const before=m.getJointValue('/Hinge');m.update(dt);t+=dt;if(before>-20&&m.getJointValue('/Hinge')<=-20)crossing=t;}
@@ -34,6 +35,7 @@ test('body damping settles an undamped drive, and drive damping settles it witho
     for(const [name,snapshot,overshoot] of [['default body damping',lever(),true],['critical drive damping',lever({drive:{damping:2*Math.sqrt(torquePerRadian*inertia)/(180/Math.PI)}}),false]]){
         const m=await playing(snapshot);
         try{
+            assert.equal(m.setJointValue('/Hinge',10),true);
             let lowest=Infinity;
             for(let i=0;i<60*120;i++){m.update(1/60);lowest=Math.min(lowest,m.getJointValue('/Hinge'));}
             assert.ok(Math.abs(m.getJointValue('/Hinge')+20)<.5,`${name} settles near the target: ${m.getJointValue('/Hinge')}`);
@@ -46,34 +48,34 @@ test('a force limit slows a stiff drive, and a limit stops it at the stop',async
     const limited=await playing(lever({drive:{stiffness:90,damping:0,forceLimit:.001}}));
     const free=await playing(lever({drive:{stiffness:90,damping:0}}));
     try{
+        for(const m of [limited,free])assert.equal(m.setJointValue('/Hinge',10),true);
         limited.update(1/60);free.update(1/60);
         assert.ok(limited.getJointValue('/Hinge')>free.getJointValue('/Hinge'),'the capped drive moves less in one frame');
     }finally{limited.dispose();free.dispose();}
     const m=await playing(lever({limit:[-10,45]}));
     try{
+        assert.equal(m.setJointValue('/Hinge',10),true);
         for(let i=0;i<600;i++)m.update(1/60);
         assert.ok(Math.abs(m.getJointValue('/Hinge')+10)<1e-6,'the lever rests at its stop');
     }finally{m.dispose();}
 });
 
-test('posing keeps the pose: a typed value or a drag becomes the drive target until reset',async()=>{
-    const m=await playing(lever());
-    try{
-        assert.equal(m.setJointValue('/Hinge',30),true);
-        for(let i=0;i<600;i++)m.update(1/60);
-        assert.ok(Math.abs(m.getJointValue('/Hinge')-30)<1e-3,`a typed pose holds: ${m.getJointValue('/Hinge')}`);
-        assert.equal(m.beginDrag('/Lever',new Vector3(.1,0,0)),true);
-        assert.equal(m.update(1/60),false,'a held joint does not relax');
-        m.moveDrag(new Vector3(.1,0,0).applyAxisAngle(new Vector3(0,0,1),-Math.PI/9));
-        const dragged=m.getJointValue('/Hinge');
-        m.endDrag();
-        for(let i=0;i<600;i++)m.update(1/60);
-        assert.ok(Math.abs(m.getJointValue('/Hinge')-dragged)<1e-3,`a dragged pose holds: ${m.getJointValue('/Hinge')} vs ${dragged}`);
-        m.reset();m.play();
-        for(let i=0;i<60*120;i++)m.update(1/60);
-        assert.ok(Math.abs(m.getJointValue('/Hinge')+20)<.5,'after reset the authored target applies again');
-        m.pause();assert.equal(m.update(1/60),false);
-    }finally{m.dispose();}
+test('undriven joints and velocity-only motors keep the typed or dragged pose',async()=>{
+    for(const drive of [{enabled:false},{stiffness:0,damping:.03,targetVelocity:18}]){
+        const m=await playing(lever({drive}));
+        try{
+            assert.equal(m.setJointValue('/Hinge',30),true);
+            assert.equal(m.update(1),false);
+            assert.ok(Math.abs(m.getJointValue('/Hinge')-30)<1e-3);
+            assert.equal(m.beginDrag('/Lever',new Vector3(.1,0,0)),true);
+            m.moveDrag(new Vector3(.1,0,0).applyAxisAngle(new Vector3(0,0,1),-Math.PI/9));
+            const dragged=m.getJointValue('/Hinge');
+            assert.ok(Math.abs(dragged-30)>1);
+            m.endDrag();
+            assert.equal(m.update(1),false);
+            assert.equal(m.getJointValue('/Hinge'),dragged);
+        }finally{m.dispose();}
+    }
 });
 
 test('a slider drive pulls with its force per unit length',async()=>{
@@ -84,7 +86,47 @@ test('a slider drive pulls with its force per unit length',async()=>{
             limit:{enabled:true,lower:-10,upper:10},drive:{enabled:true,targetPosition:5,targetVelocity:0,stiffness:50,damping:20}}]};
     const m=await playing(snapshot);
     try{
+        assert.equal(m.setJointValue('/Height',-2),true);
         for(let i=0;i<60*5;i++)m.update(1/60);
         assert.ok(Math.abs(m.getJointValue('/Height')-5)<.05,`seat reaches its target: ${m.getJointValue('/Height')} cm`);
     }finally{m.dispose();}
+});
+
+test('typed and dragged poses activate the same springs and leave untouched drives at rest',async()=>{
+    const snapshot=lever();
+    snapshot.bodies.push({...snapshot.bodies[0],path:'/Other'});
+    snapshot.shapes.push({...snapshot.shapes[0],path:'/OtherShape',body:'/Other'});
+    snapshot.joints.push({...snapshot.joints[0],path:'/OtherHinge',body1:'/Other'});
+    const mechanism=await createMechanism({snapshot});
+    try{
+        mechanism.play();
+        const tick=()=>{for(let i=0;i<60;i++)mechanism.update(1/60);};
+        const origin=new Vector3(.1,0,0);
+        assert.equal(mechanism.update(1/60),false);
+        assert.equal(mechanism.beginDrag('/Lever',origin),true);
+        mechanism.endDrag();
+        assert.equal(mechanism.update(1/60),false,'a click does not activate the spring');
+        assert.equal(mechanism.setJointValue('/Hinge',0),true);
+        assert.equal(mechanism.update(1/60),false,'entering the current pose does not activate the spring');
+        assert.equal(mechanism.beginDrag('/Lever',origin),true);
+        mechanism.moveDrag(new Vector3(0,.1,0));
+        assert.equal(mechanism.update(1/60),false,'the held joint follows the pointer');
+        const dragged=mechanism.getJointValue('/Hinge');
+        assert.ok(dragged>40);
+        mechanism.endDrag();
+        mechanism.pause();
+        assert.equal(mechanism.update(1/60),false,'paused posing does not settle');
+        mechanism.play();
+        tick();
+        const relaxed=mechanism.getJointValue('/Hinge');
+        assert.ok(relaxed<35,'the released hinge relaxes');
+        assert.equal(mechanism.getJointValue('/OtherHinge'),0,'the untouched hinge keeps its authored pose');
+        mechanism.reset();
+        mechanism.play();
+        assert.equal(mechanism.update(1/60),false,'reset restores idle drives');
+        assert.equal(mechanism.setJointValue('/Hinge',dragged),true);
+        tick();
+        assert.ok(Math.abs(mechanism.getJointValue('/Hinge')-relaxed)<1e-5,'typing the same angle produces the same settling');
+        assert.equal(mechanism.getJointValue('/OtherHinge'),0);
+    }finally{mechanism.dispose();}
 });

@@ -12,28 +12,18 @@ Dragging a part in physics mode attaches a spring to the grabbed body, scaled by
 Drives keep acting, so a strong drive resists the pull and a weak one gives way. This matches
 interactive picking in Omniverse during simulation.
 
-## Kinematic mode: posing is deliberate
+## Kinematic mode
 
 - While dragging, the pointer always reaches its target where the joints allow it. When
   several joints could follow, the lighter ones move more, weighted by the inertia each joint
   carries (`computeMassProperties`). Drives do not resist.
-- When you let go, every driven joint the drag moved keeps its new value as its drive target.
-  `setJointValue()` does the same, also for driven joints the set joint carried along. The pose
-  therefore holds instead of springing back.
-- Joints you did not move keep their authored targets. With `mechanism.update(dt)` they move
-  toward them as springs and dampers in joint space, within their force limits. Target
-  velocities apply in simulation only, so a motor does not turn a posed joint. `reset()`
-  restores every authored target. The snapshot itself is never changed.
-
-This follows how NVIDIA's authoring tools pose articulations outside simulation. Isaac Sim's
-Robot Poser writes the drive target together with the joint state, so actuators hold the
-pose. The Physics Inspector's drive mode likewise moves the drive target and lets the drive
-pull the joint there. A pose that only set the joint state would be pulled back to the old
-target as soon as drives act, which is why posing updates the target.
-
-SimReady assets have no separate marker for a passive return spring. NVIDIA's guidelines
-treat any drive as actuation and describe passive springiness and damping with other
-attributes, so kinematic posing treats every drive alike.
+- When you let go, the joints the drag moved can settle toward their authored position
+  targets. Changing an angle with `setJointValue()` follows the same rule, including for
+  spring-driven joints that moved through a linkage. Joints without a spring hold their pose.
+- Call `mechanism.update(dt)` each frame to advance the engaged springs and dampers in
+  joint space, within their force limits. Target velocities apply in physics mode.
+- Loading or resetting a mechanism puts it at its authored rest pose with the springs
+  idle. A click or re-entering the current value leaves a resting mechanism idle.
 
 ## Further reading
 
