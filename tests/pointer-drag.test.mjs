@@ -23,7 +23,11 @@ test('accepts the nearest bound instance, projects in root space, and releases g
     const events=[], positions=[];
     let activeController;
     const controller={bodyForObject(object,index){return object===instances && index===1 ? {data:{path:'/Tip'}} : null;},
-        beginDrag(path,p){events.push(path);positions.push(p.clone());return true;},
+        beginDrag(path,p,{normal,screenSpace}){
+            assert.equal(screenSpace,true);
+            assert.ok(normal.distanceTo(new Vector3(0,0,-1))<1e-6);
+            events.push(path);positions.push(p.clone());return true;
+        },
         moveDrag(p){positions.push(p.clone());}, endDrag(){events.push('end');}};
     activeController=controller;
     const binding=bindPointerDrag({element:canvas,camera,controller:()=>activeController,root,

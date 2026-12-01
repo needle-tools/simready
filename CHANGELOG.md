@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep joints free to move in depth during screen-space point dragging. Turning a head or tool no longer pulls parent joints to maintain a fixed depth.
 - Drag rigid parts of a skinned glTF through the standard SimReady pointer controls.
 - Roll a hinge seen edge-on with the pointer instead of flipping its angle where the pointer crosses the axis. `bindPointerDrag` passes the drag plane's normal to `beginDrag(path, point, {normal})`; callers without one keep the previous mapping.
 - Move joints with authored drives toward their drive targets in kinematic mode through `mechanism.update(dt)`, within each drive's force limit. A driven joint you pose by dragging or with `setJointValue()` keeps that pose as its drive target until `reset()`.

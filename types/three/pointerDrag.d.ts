@@ -1,6 +1,6 @@
 /** @typedef {import('three').Object3D} Object3D */
 /** @typedef {import('three').Camera} Camera */
-/** @typedef {{beginDrag(path:string, point:Vector3, options?:{normal?:Vector3}):boolean, moveDrag(point:Vector3):boolean|void, endDrag():void,
+/** @typedef {{beginDrag(path:string, point:Vector3, options?:{normal?:Vector3,screenSpace?:boolean}):boolean, moveDrag(point:Vector3):boolean|void, endDrag():void,
  * canDrag?:(path:string)=>boolean,
  * bodyForObject?:(object:Object3D,instanceIndex?:number)=>{data:{path:string}}|null|undefined}} PointerDragController */
 /** @param {Object3D|null|undefined} scene @param {Raycaster} ray @param {PointerDragController} target */
@@ -49,6 +49,7 @@ export type Camera = import("three").Camera;
 export type PointerDragController = {
     beginDrag(path: string, point: Vector3, options?: {
         normal?: Vector3;
+        screenSpace?: boolean;
     }): boolean;
     moveDrag(point: Vector3): boolean | void;
     endDrag(): void;

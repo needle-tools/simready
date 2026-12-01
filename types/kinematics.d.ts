@@ -33,10 +33,12 @@ export function createMechanism({ snapshot, bindVisuals, loadKinematics, dragMod
         data: import("./rapier.js").PhysicsBody;
     } | null | undefined;
     /** `normal` is the drag plane's normal in mechanism coordinates. A hinge seen nearly edge-on
-     * then rolls with the pointer along its rim instead of following it around the axis.
-     * @param {string} path @param {import('three').Vector3Like} position @param {{normal?:import('three').Vector3Like}} [options] */
+     * rolls with the pointer along its rim. `screenSpace` lets point IK leave depth unconstrained.
+     * @param {string} path @param {import('three').Vector3Like} position
+     * @param {{normal?:import('three').Vector3Like,screenSpace?:boolean}} [options] */
     beginDrag(path: string, position: import("three").Vector3Like, options?: {
         normal?: import("three").Vector3Like;
+        screenSpace?: boolean;
     }): boolean;
     /** @param {import('three').Vector3Like} position @returns {boolean | void} Point solves report whether the pose advanced. */
     moveDrag(position: import("three").Vector3Like): boolean | void;

@@ -135,6 +135,19 @@ test('the wrist keeps following a moving pointer outside the arm’s reach', asy
     }
 });
 
+test('screen point dragging still follows a target that needs more than the wrist', async () => {
+    const m = await createMechanism({snapshot: robotArm(), dragMode: 'point'});
+    try {
+        m.play();
+        const wrist = m.bodies.get('/Wrist');
+        const contact = () => new Vector3(.1, 0, 0).applyMatrix4(new Matrix4().fromArray(wrist.link.matrixWorld));
+        const start = contact(), target = new Vector3(.68, .47, 0);
+        assert.ok(m.beginDrag('/Wrist', start, {normal: new Vector3(0, 0, 1), screenSpace: true}));
+        for (let i = 1; i <= 80; i++) m.moveDrag(start.clone().lerp(target, i / 80));
+        assert.ok(contact().distanceTo(target) < .02, `the arm follows the drag to ${contact().toArray()}`);
+    } finally { m.dispose(); }
+});
+
 test('default drag still poses the nearest joint on a serial mechanism',async()=>{
     const m=await createMechanism({snapshot:table()});
     try {
@@ -143,6 +156,123 @@ test('default drag still poses the nearest joint on a serial mechanism',async()=
         m.moveDrag(new Vector3(2.3,.4,1));
         close(m.getJointValue('/X'),0);close(m.getJointValue('/Y'),.4);
     }finally{m.dispose();}
+});
+
+function headAndTorso() {
+    return {
+        metersPerUnit: 1, kilogramsPerUnit: 1, upAxis: 'Z',
+        bodies: [
+            body('/Pelvis'),
+            {...body('/Torso', [0, 0, .1]), mass: 10, diagonalInertia: [.06, .05, .04]},
+            {...body('/Neck', [-.02, 0, .48]), mass: .55, diagonalInertia: [.0003, .0003, .0002]},
+            {...body('/Head', [-.02, 0, .52]), mass: .4, diagonalInertia: [.0018, .0016, .0013]},
+        ],
+        joints: [
+            {...joint('/Waist', 'revolute', '/Pelvis', '/Torso', [0, 0, .1], zero, 'Z'),
+                limit: {enabled: true, lower: -90, upper: 90}},
+            {...joint('/Yaw', 'revolute', '/Torso', '/Neck', [-.02, 0, .38], zero, 'Z'),
+                limit: {enabled: true, lower: -90, upper: 90}},
+            {...joint('/Pitch', 'revolute', '/Neck', '/Head', [0, 0, .04], zero, 'Y'),
+                limit: {enabled: true, lower: -18, upper: 23}},
+        ],
+    };
+}
+
+test('a screen drag turns the head without swinging the waist as the neck approaches its limit', async () => {
+    const m = await createMechanism({snapshot: headAndTorso(), dragMode: 'point'});
+    try {
+        m.play();
+        const head = m.bodies.get('/Head');
+        const localHit = new Vector3(.09, 0, .06);
+        const contact = () => localHit.clone().applyMatrix4(new Matrix4().fromArray(head.link.matrixWorld));
+        const start = contact();
+        const target = start.clone().add(new Vector3(0, .08, 0));
+        assert.ok(m.beginDrag('/Head', start, {normal: new Vector3(-1, 0, 0), screenSpace: true}));
+        sweep(m, start, target);
+        close(contact().y, target.y, .002);
+        close(contact().z, target.z, .002);
+        assert.ok(contact().x < start.x - .035, 'the contact follows the head arc in depth');
+        assert.ok(m.getJointValue('/Yaw') > 55 && m.getJointValue('/Yaw') < 75);
+        const beyond = start.clone().add(new Vector3(0, .20, 0));
+        sweep(m, target, beyond);
+        assert.ok(m.getJointValue('/Yaw') > 85, 'the neck reaches the edge of its motion');
+        assert.ok(Math.abs(m.getJointValue('/Waist')) < 18, 'the body does not swing to chase an unreachable point');
+
+        const opposite = start.clone().add(new Vector3(0, -.08, 0));
+        for (let i = 1; i <= 80; i++) m.moveDrag(beyond.clone().lerp(opposite, i / 80));
+        assert.ok(Math.abs(contact().y - opposite.y) < .002,
+            `returned to ${contact().toArray()} at yaw ${m.getJointValue('/Yaw')}, pitch ${m.getJointValue('/Pitch')}`);
+        assert.ok(m.getJointValue('/Yaw') < -55, 'the neck follows the pointer back across');
+        close(m.getJointValue('/Waist'), 0, 3);
+
+        m.endDrag();
+        const torso = m.bodies.get('/Torso');
+        const torsoHit = new Vector3(.1, 0, .2).applyMatrix4(new Matrix4().fromArray(torso.link.matrixWorld));
+        assert.ok(m.beginDrag('/Torso', torsoHit, {normal: new Vector3(-1, 0, 0), screenSpace: true}));
+        sweep(m, torsoHit, torsoHit.clone().add(new Vector3(0, .06, 0)));
+        assert.ok(Math.abs(m.getJointValue('/Waist')) > 20, 'dragging the torso still turns its waist');
+    } finally { m.dispose(); }
+});
+
+test('a screen drag can turn a side-on torso by pulling the head past its neck limit', async () => {
+    const m = await createMechanism({snapshot: headAndTorso(), dragMode: 'point'});
+    try {
+        m.play();
+        assert.ok(m.setJointValue('/Waist', -89));
+        assert.ok(m.setJointValue('/Yaw', 90));
+        const head = m.bodies.get('/Head');
+        const contact = () => new Vector3(.09, 0, .06).applyMatrix4(new Matrix4().fromArray(head.link.matrixWorld));
+        const start = contact();
+        assert.ok(m.beginDrag('/Head', start, {normal: new Vector3(-1, 0, 0), screenSpace: true}));
+        const target = start.clone().add(new Vector3(0, .06, 0));
+        let waist = -89;
+        for (let i = 1; i <= 60; i++) {
+            m.moveDrag(start.clone().lerp(target, i / 60));
+            const next = m.getJointValue('/Waist');
+            assert.ok(next >= waist - .1 && next - waist < 3, 'the torso follows without jumping');
+            waist = next;
+        }
+        assert.ok(waist > -64, 'the waist shares the turn when the neck has no travel left');
+        close(m.getJointValue('/Yaw'), 90, .1);
+        close(contact().y, target.y, .015);
+
+        const opposite = start.clone().add(new Vector3(0, -.04, 0));
+        for (let i = 1; i <= 100; i++) m.moveDrag(target.clone().lerp(opposite, i / 100));
+        assert.ok(m.getJointValue('/Yaw') < 68, 'the neck turns freely back through its range');
+        close(m.getJointValue('/Waist'), -89, 3);
+        close(contact().y, opposite.y, .002);
+    } finally { m.dispose(); }
+});
+
+test('a screen drag on an off-center head contact favors neck yaw and reverses with the pointer', async () => {
+    const m = await createMechanism({snapshot: headAndTorso(), dragMode: 'point'});
+    try {
+        m.play();
+        const head = m.bodies.get('/Head');
+        const start = new Vector3(.039, .05, .09).applyMatrix4(new Matrix4().fromArray(head.link.matrixWorld));
+        assert.ok(m.beginDrag('/Head', start, {normal: new Vector3(-1, 0, 0), screenSpace: true}));
+        const target = start.clone().add(new Vector3(0, .08, 0));
+        for (let i = 1; i <= 60; i++) m.moveDrag(start.clone().lerp(target, i / 60));
+        assert.ok(m.getJointValue('/Yaw') > 45);
+        assert.ok(Math.abs(m.getJointValue('/Waist')) < 32, 'the neck takes most of the turn');
+
+        const opposite = start.clone().add(new Vector3(0, -.05, 0));
+        for (let i = 1; i <= 100; i++) m.moveDrag(target.clone().lerp(opposite, i / 100));
+        assert.ok(m.getJointValue('/Yaw') < -40, 'the neck reverses rather than the torso taking over');
+        close(m.getJointValue('/Waist'), 0, 4);
+    } finally { m.dispose(); }
+});
+
+test('a spatial point drag with a view normal still follows motion in depth', async () => {
+    const m = await createMechanism({snapshot: table(), dragMode: 'point'});
+    try {
+        m.play();
+        const start = new Vector3(2, 0, 1);
+        assert.ok(m.beginDrag('/Tip', start, {normal: new Vector3(1, 0, 0)}));
+        sweep(m, start, new Vector3(2.3, .4, 1));
+        close(m.getJointValue('/X'), .3);
+        close(m.getJointValue('/Y'), .4);
+    } finally { m.dispose(); }
 });
 
 test('a serial mimic follows its authored actuator in point mode',async()=>{

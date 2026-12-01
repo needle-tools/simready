@@ -345,14 +345,15 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
    /** @param {import('three').Object3D} object @param {number} [index] */
    bodyForObject(object,index){return valid?binding.bodyForObject(object,index):null;},
    /** `normal` is the drag plane's normal in mechanism coordinates. A hinge seen nearly edge-on
-    * then rolls with the pointer along its rim instead of following it around the axis.
-    * @param {string} path @param {import('three').Vector3Like} position @param {{normal?:import('three').Vector3Like}} [options] */
+    * rolls with the pointer along its rim. `screenSpace` lets point IK leave depth unconstrained.
+    * @param {string} path @param {import('three').Vector3Like} position
+    * @param {{normal?:import('three').Vector3Like,screenSpace?:boolean}} [options] */
    beginDrag(path,position,options={}){
     const record=jointForBody(path);if(!playing||!valid||!record)return false;
     for(const record of activeDrives.keys())activeDrives.set(record,0);
     dragStart=drivePositions();
     updatePoses();
-    drag=beginPointDrag?.(path,position)??null;
+    drag=beginPointDrag?.(path,position,options.screenSpace?options.normal:undefined)??null;
     if(drag)return true;
     const parent=record.parent?rigid(body(record.parent).link):identity;
     const origin=parent.clone().multiply(frame(record.data,record.sign<0?1:0)),p=new Vector3(),q=new Quaternion();origin.decompose(p,q,new Vector3());

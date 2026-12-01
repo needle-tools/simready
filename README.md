@@ -272,6 +272,8 @@ mechanism.dispose();
 
 The adapter raycasts the nearest visible surface and respects instance bindings. Accepted grabs follow a camera-facing plane through the hit. A hinge seen nearly edge-on rolls with the pointer's travel across its axis; others follow the pointer around the axis. Misses, stationary foreground parts and modified clicks remain available to camera controls. Hosts with their own picking can supply `pick(event, raycaster, controller)` and return a body path and world-space hit point. Call `pointer.cancel()` before replacing a live controller.
 
+For point IK, `bindPointerDrag` passes `{normal, screenSpace: true}` so joints can move in depth while following the cursor across the view. Custom 2D bindings can pass the same options to `beginDrag`.
+
 In a Needle Engine XR session, use `bindNeedleXRDrag` from `@needle-tools/simready/needle` with `{context, controller: mechanism, root: mechanism.root}`. It follows the spatial pointer's world-space ray at the grabbed surface's depth. Pass a `pick` callback for host-specific picking and dispose the binding when unloading the asset. Other XR hosts can pass local tracked points directly to `beginDrag`, `moveDrag` and `endDrag`.
 
 The kinematics solver installs by default as an optional npm dependency and loads when a mechanism is created. Consumers that only use the data APIs can omit optional dependencies.

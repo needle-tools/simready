@@ -4,7 +4,7 @@ import {rigidSkinHitJoint, updatePickRoots} from './skinPicking.js';
 
 /** @typedef {import('three').Object3D} Object3D */
 /** @typedef {import('three').Camera} Camera */
-/** @typedef {{beginDrag(path:string, point:Vector3, options?:{normal?:Vector3}):boolean, moveDrag(point:Vector3):boolean|void, endDrag():void,
+/** @typedef {{beginDrag(path:string, point:Vector3, options?:{normal?:Vector3,screenSpace?:boolean}):boolean, moveDrag(point:Vector3):boolean|void, endDrag():void,
  * canDrag?:(path:string)=>boolean,
  * bodyForObject?:(object:Object3D,instanceIndex?:number)=>{data:{path:string}}|null|undefined}} PointerDragController */
 
@@ -162,7 +162,7 @@ export function bindPointerDrag({element, camera, controller, root, pick, onDrag
         // The drag plane's normal, in the controller's frame, tells a hinge how it is seen.
         const normal = view.getWorldDirection(new Vector3());
         if (frame) normal.transformDirection(frame.matrixWorld.clone().invert());
-        if (!target.beginDrag(hit.path, point, {normal})) return;
+        if (!target.beginDrag(hit.path, point, {normal, screenSpace:true})) return;
         drag = {pointerId:event.pointerId, controller:target, root:frame};
         dropPendingHover();
         setHovered(hit.path);

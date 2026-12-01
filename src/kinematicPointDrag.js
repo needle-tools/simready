@@ -52,7 +52,7 @@ export function driveForceLimit(drive, angular, inertia, scale, kilograms) {
 /** Build a position-only goal at the actual contact on an open serial chain.
  * Closed and coupled components keep the mechanism's constrained joint gesture.
  * With `dynamics` and a solver that supports degree of freedom weights, lighter joints
- * move first. The pointer always wins: drives act on the pose after release (see kinematics.js).
+ * move first. Authored drives act on the pose after release (see kinematics.js).
  * @param {import('./kinematics-types.js').KinematicsModule} core
  * @param {Map<string,import('./kinematics.js').BodyRecord>} bodies
  * @param {Map<string,JointRecord>} joints @param {Map<string,JointRecord>} parents
@@ -76,8 +76,9 @@ export function pointDragFactory(core, bodies, joints, parents, scale, sync, dyn
             if (driver) constrained.add(component(driver.child));
         }
     }
-    /** @param {string} path @param {import('three').Vector3Like} point */
-    return function begin(path, point) {
+    /** @param {string} path @param {import('three').Vector3Like} point
+     * @param {import('three').Vector3Like} [normal] Camera-facing drag plane, if any. */
+    return function begin(path, point, normal) {
         if (constrained.has(component(path))) return null;
         const chain = [];
         for (let edge = parents.get(path); edge; edge = parents.get(edge.parent)) chain.push(edge);
@@ -87,15 +88,21 @@ export function pointDragFactory(core, bodies, joints, parents, scale, sync, dyn
 
         // Work in metres, preserving corrected rest frames and signed traversal
         // coordinates from the live mechanism, including a reversed world attachment.
+        const depth = normal && new Vector3().copy(normal);
+        const screenSpace = !!depth && Number.isFinite(depth.lengthSq()) && depth.lengthSq() > 1e-12;
+        // A 2D pointer controls the coordinates in the drag plane. Leave
+        // depth free so joints can follow their arcs toward or away from it.
+        const toSolver = screenSpace && depth
+            ? new Quaternion().setFromUnitVectors(depth.normalize(), new Vector3(0, 0, 1))
+            : new Quaternion();
         const root = new Link(), base = bodies.get(chain[0].parent);
-        if (base) {
-            const {position:p, rotation:q} = base;
-            root.setPosition(p.x * scale, p.y * scale, p.z * scale);
-            root.setQuaternion(q.x, q.y, q.z, q.w);
-        }
+        const p = (base?.position.clone() ?? new Vector3()).applyQuaternion(toSolver).multiplyScalar(scale);
+        const q = base ? toSolver.clone().multiply(base.rotation) : toSolver;
+        root.setPosition(p.x, p.y, p.z);
+        root.setQuaternion(q.x, q.y, q.z, q.w);
         let parent = root;
         /** @type {{edge:JointRecord, live:JointRecord['joint'], joint:JointRecord['joint'],
-         * dof:number, factor:number, axis:Vector3, min:number, max:number}[]} */
+         * dof:number, factor:number, axis:Vector3, min:number, max:number, initial:number}[]} */
         const drives = [];
         for (const edge of chain) {
             const joint = new Joint(), link = new Link(), body = bodies.get(edge.child);
@@ -113,7 +120,7 @@ export function pointDragFactory(core, bodies, joints, parents, scale, sync, dyn
                 drives.push({
                     edge, live:edge.joint, joint, dof, factor,
                     axis:new Vector3().setComponent(axisIndex, 1),
-                    min:joint.minDoFLimit[dof], max:joint.maxDoFLimit[dof],
+                    min:joint.minDoFLimit[dof], max:joint.maxDoFLimit[dof], initial:joint.getDoFValue(dof),
                 });
             }
             parent.addChild(joint);
@@ -128,23 +135,50 @@ export function pointDragFactory(core, bodies, joints, parents, scale, sync, dyn
         mount.setPosition(offset.x, offset.y, offset.z);
         parent.addChild(mount);
         mount.addChild(tip);
-        goal.setGoalDoF(DOF.X, DOF.Y, DOF.Z);
-        goal.setPosition(point.x * scale, point.y * scale, point.z * scale);
+        goal.setGoalDoF(...(screenSpace ? [DOF.X, DOF.Y] : [DOF.X, DOF.Y, DOF.Z]));
+        const startPoint = new Vector3().copy(point).applyQuaternion(toSolver).multiplyScalar(scale);
+        goal.setPosition(startPoint.x, startPoint.y, startPoint.z);
         goal.makeClosure(tip);
         if (dynamics && drives.length && drives.every(({joint}) => joint.dofWeights instanceof Float32Array)) {
             const inertia = drives.map(({edge}) => effectiveInertia(edge, bodies, parents, scale, dynamics));
             const mean = inertia.reduce((sum, value) => sum + value, 0) / inertia.length;
             for (const [i, {joint, dof}] of drives.entries()) {
-                const {dofWeights} = joint;
-                if (dofWeights && mean > 0 && inertia[i] > 0) dofWeights[dof] = inertia[i] / mean;
+                if (joint.dofWeights && mean > 0 && inertia[i] > 0) joint.dofWeights[dof] = inertia[i] / mean;
+            }
+            if (screenSpace) {
+                const movable = drives.filter(({min, max}) => min < max);
+                const axes = movable.map(({edge}) => edge.angular ? dynamics.jointAxis(edge) : null);
+                let overlap = 0;
+                for (let i = 0; i + 1 < movable.length; i++) {
+                    const base = axes[i], tip = axes[i + 1];
+                    if (!base || !tip) continue;
+                    const offset = tip.pivot.clone().sub(base.pivot);
+                    const lateral = offset.clone().cross(base.axis).length();
+                    const axial = Math.abs(offset.dot(base.axis));
+                    const parallel = Math.abs(base.axis.dot(tip.axis));
+                    const tolerance = .15 * axial + 1e-6 / scale;
+                    const alignment = Math.max(0, (parallel - .99) / .01);
+                    overlap = Math.max(overlap, alignment * Math.max(0, 1 - (lateral / tolerance) ** 2));
+                }
+                if (overlap > 0) {
+                    // Nearly shared axes can trade rotation with little effect on
+                    // the target. Charge an inertia-weighted cost for leaving the
+                    // starting pose, in addition to the projected contact error.
+                    const radius = Math.max(...axes.map(axis => axis ? axis.pivot.clone().sub(point).cross(axis.axis).length() * scale : 0));
+                    const poseStiffness = overlap * .04 * radius ** 2;
+                    for (const {edge, joint, dof, initial} of movable) {
+                        if (!edge.angular || !joint.dofWeights || !joint.dofStiffness) continue;
+                        joint.setRestPoseValue(dof, initial);
+                        joint.dofStiffness[dof] = poseStiffness * joint.dofWeights[dof];
+                    }
+                }
             }
         }
         const solver = new Solver(root);
         solver.dampingFactor = 0.05;
         solver.divergeThreshold = 0;
-        // A clamped residual is flat while the target is further away than the clamp.
-        // Place the goal along the ray from the gripped point to the pointer instead, so the
-        // line search measures real progress and the solve stays near the current pose.
+        // A clamped residual is flat outside the clamp. Use the actual projected
+        // pointer for screen drags so the contact error and pose cost stay in balance.
         solver.translationErrorClamp = Infinity;
         const reach = Math.max(0, ...chain.filter(edge => edge.angular && edge.dof !== null && edge.lower < edge.upper)
             .map(edge => new Vector3().setFromMatrixPosition(new Matrix4().fromArray(edge.joint.matrixWorld)).distanceTo(point)));
@@ -162,16 +196,32 @@ export function pointDragFactory(core, bodies, joints, parents, scale, sync, dyn
             return contact.setFromMatrixPosition(matrix.fromArray(tip.matrixWorld));
         }
 
+        /** @param {Vector3} at */
+        function pointerError(at) {
+            return screenSpace
+                ? (at.x - pointer.x) ** 2 + (at.y - pointer.y) ** 2
+                : at.distanceToSquared(pointer);
+        }
+        /** @param {(typeof drives)[number]} drive @param {number} value */
+        function poseCost({joint, dof, initial}, value) {
+            return (joint.dofStiffness?.[dof] || 0) * (value - initial) ** 2;
+        }
+        /** @param {Vector3} at */
+        function dragCost(at) {
+            return drives.reduce((cost, drive) => cost + poseCost(drive, drive.joint.getDoFValue(drive.dof)), pointerError(at));
+        }
+
         // A simultaneous least-squares step can become uphill once its outward
         // components are clipped at joint limits. At that point test feasible
         // motion along each joint's arc or slide and take the best improvement.
         function stepAlongJoint() {
             const start = getContact();
-            const initialError = start.distanceToSquared(pointer);
-            let error = initialError;
+            const initialCost = dragCost(start);
+            const currentPoseCost = initialCost - pointerError(start);
+            let bestCost = initialCost;
             let best = null, value = 0;
             for (const drive of drives) {
-                const {edge, joint, dof, axis, min, max} = drive;
+                const {edge, joint, dof, axis, min, max, initial} = drive;
                 if (min >= max) continue;
                 joint.updateMatrixWorld();
                 matrix.fromArray(joint.matrixWorld);
@@ -182,19 +232,45 @@ export function pointDragFactory(core, bodies, joints, parents, scale, sync, dyn
                 let delta;
                 if (edge.angular) {
                     arm.copy(start).sub(pivot);
-                    contactRadius.copy(arm).projectOnPlane(direction);
-                    targetRadius.copy(pointer).sub(pivot).projectOnPlane(direction);
-                    const angle = Math.atan2(direction.dot(cross.crossVectors(contactRadius, targetRadius)), contactRadius.dot(targetRadius));
+                    let angle;
+                    if (screenSpace) {
+                        const tangent = cross.crossVectors(direction, arm);
+                        tangent.z = 0;
+                        const stiffness = joint.dofStiffness?.[dof] || 0;
+                        const curvature = tangent.lengthSq() + stiffness;
+                        const error = targetRadius.copy(pointer).sub(start);
+                        angle = curvature > 0 ? (tangent.dot(error) - stiffness * (current - initial)) / curvature : 0;
+                    } else {
+                        contactRadius.copy(arm).projectOnPlane(direction);
+                        targetRadius.copy(pointer).sub(pivot).projectOnPlane(direction);
+                        angle = Math.atan2(direction.dot(cross.crossVectors(contactRadius, targetRadius)), contactRadius.dot(targetRadius));
+                    }
                     delta = Math.max(lower, Math.min(upper, angle));
                     candidate.copy(arm).applyAxisAngle(direction, delta).add(pivot);
                 } else {
-                    const travel = targetRadius.copy(pointer).sub(start).dot(direction);
+                    if (screenSpace) direction.z = 0;
+                    const lengthSquared = direction.lengthSq();
+                    if (lengthSquared < 1e-12) continue;
+                    const travel = targetRadius.copy(pointer).sub(start).dot(direction) / lengthSquared;
                     delta = Math.max(lower, Math.min(upper, travel));
                     candidate.copy(start).addScaledVector(direction, delta);
                 }
-                const nextError = candidate.distanceToSquared(pointer);
-                if (nextError < error) {
-                    error = nextError;
+                const fixedCost = currentPoseCost - poseCost(drive, current);
+                let nextCost = pointerError(candidate) + fixedCost + poseCost(drive, current + delta);
+                if (screenSpace && edge.angular) {
+                    // A projected arc can have zero slope at the silhouette.
+                    // Check the ends of the same bounded step against the same cost.
+                    for (const boundary of [lower, upper]) {
+                        candidate.copy(arm).applyAxisAngle(direction, boundary).add(pivot);
+                        const cost = pointerError(candidate) + fixedCost + poseCost(drive, current + boundary);
+                        if (cost < nextCost) {
+                            delta = boundary;
+                            nextCost = cost;
+                        }
+                    }
+                }
+                if (nextCost < bestCost) {
+                    bestCost = nextCost;
                     best = drive;
                     value = current + delta;
                 }
@@ -202,7 +278,7 @@ export function pointDragFactory(core, bodies, joints, parents, scale, sync, dyn
             if (best) {
                 const current = best.joint.getDoFValue(best.dof);
                 best.joint.setDoFValue(best.dof, value);
-                if (!(getContact().distanceToSquared(pointer) < initialError)) best.joint.setDoFValue(best.dof, current);
+                if (!(dragCost(getContact()) < initialCost)) best.joint.setDoFValue(best.dof, current);
             }
         }
 
@@ -210,10 +286,13 @@ export function pointDragFactory(core, bodies, joints, parents, scale, sync, dyn
         const move = function move(position) {
             if (!Number.isFinite(position.x) || !Number.isFinite(position.y) || !Number.isFinite(position.z)) return;
             const start = getContact();
-            pointer.copy(position).multiplyScalar(scale);
-            const previousError = start.distanceToSquared(pointer);
+            pointer.copy(position).applyQuaternion(toSolver).multiplyScalar(scale);
+            if (screenSpace) pointer.z = start.z;
+            const previousCost = dragCost(start);
+            const previousError = pointerError(start);
             target.copy(pointer).sub(start).clampLength(0, maxPull).add(start);
-            goal.setPosition(target.x, target.y, target.z);
+            const goalPoint = screenSpace ? pointer : target;
+            goal.setPosition(goalPoint.x, goalPoint.y, goalPoint.z);
             // A small tip displacement can still admit a large joint rotation near a
             // singularity. Keep every solve in a joint-space box around the last pose.
             for (const [index, {edge, joint, dof, min, max}] of drives.entries()) {
@@ -231,9 +310,9 @@ export function pointDragFactory(core, bodies, joints, parents, scale, sync, dyn
                 }
             }
             if (drives.some(({joint, dof}) => !Number.isFinite(joint.getDoFValue(dof))) ||
-                !(getContact().distanceToSquared(pointer) < previousError)) {
+                !(dragCost(getContact()) < previousCost)) {
                 for (const [index, {joint, dof}] of drives.entries()) joint.setDoFValue(dof, previous[index]);
-                if (previousError > maxPull ** 2) stepAlongJoint();
+                if (previousError > (screenSpace ? solver.translationConvergeThreshold : maxPull) ** 2) stepAlongJoint();
             }
             let changed = false;
             for (const {joint, live, dof, factor} of drives) {
