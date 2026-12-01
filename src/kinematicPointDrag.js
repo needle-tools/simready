@@ -50,7 +50,7 @@ export function driveForceLimit(drive, angular, inertia, scale, kilograms) {
 }
 
 /** Build a position-only goal at the actual contact on an open serial chain.
- * Closed and coupled components keep the mechanism's constrained joint gesture.
+ * The mechanism handles closed and coupled components separately.
  * With `dynamics` and a solver that supports degree of freedom weights, lighter joints
  * move first. Authored drives act on the pose after release (see kinematics.js).
  * @param {import('./kinematics-types.js').KinematicsModule} core

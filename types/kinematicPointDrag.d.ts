@@ -11,9 +11,9 @@ export function effectiveInertia(edge: JointRecord, bodies: Map<string, import("
  * @param {number} scale @param {number} kilograms */
 export function driveForceLimit(drive: import("./index.js").PhysicsDrive, angular: boolean, inertia: number, scale: number, kilograms: number): number;
 /** Build a position-only goal at the actual contact on an open serial chain.
- * Closed and coupled components keep the mechanism's constrained joint gesture.
+ * The mechanism handles closed and coupled components separately.
  * With `dynamics` and a solver that supports degree of freedom weights, lighter joints
- * move first. The pointer always wins: drives act on the pose after release (see kinematics.js).
+ * move first. Authored drives act on the pose after release (see kinematics.js).
  * @param {import('./kinematics-types.js').KinematicsModule} core
  * @param {Map<string,import('./kinematics.js').BodyRecord>} bodies
  * @param {Map<string,JointRecord>} joints @param {Map<string,JointRecord>} parents

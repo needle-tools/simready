@@ -298,19 +298,89 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
    sync();return true;
   }
   /** @param {JointRecord} record @param {number} next @returns {boolean} */
-  function setValue(record,next){
+  function applyValue(record,next){
    if(!valid||disposed||!Number.isFinite(next))return false;
-   const dep=record.data.mimic;if(dep){const ref=joints.get(dep.joint);return ref&&dep.multiplier!==0?setValue(ref,(next-dep.offset)/dep.multiplier):false;}
+   const dep=record.data.mimic;if(dep){const ref=joints.get(dep.joint);return ref&&dep.multiplier!==0?applyValue(ref,(next-dep.offset)/dep.multiplier):false;}
    if(record.dof===null)return false;
-   const before=saveCoordinates();
+   const before=solver?saveCoordinates():[];
    record.joint.setDoFValue(record.dof,record.sign*Math.max(record.lower,Math.min(record.upper,next))*(record.angular?Math.PI/180:1));mimic();
    if(solver){
     const target=record.joint.getDoFValue(record.dof),min=record.joint.minDoFLimit[record.dof],max=record.joint.maxDoFLimit[record.dof];
     record.joint.setMinLimit(record.dof,target);record.joint.setMaxLimit(record.dof,target);solver.solve();mimic();
     record.joint.setMinLimit(record.dof,min);record.joint.setMaxLimit(record.dof,max);world.updateMatrixWorld(true);
-    if(!closeEnough()){for(const saved of before)saved.record.joint.setDoFValue(saved.dof,saved.value);sync();return false;}
+    if(!closeEnough()){
+     for(const saved of before)saved.record.joint.setDoFValue(saved.dof,saved.value);
+     world.updateMatrixWorld(true);
+     return false;
+    }
    }
+   return true;
+  }
+  /** @param {JointRecord} record @param {number} next */
+  function setValue(record,next){
+   if(!applyValue(record,next))return false;
    sync();return true;
+  }
+  /** Solve the projected contact along the driver shared by the grabbed body's mimic joints.
+   * @param {string} path @param {JointRecord} record @param {import('three').Vector3Like} point
+   * @param {import('three').Vector3Like} normal */
+  function beginCoupledPointDrag(path,record,point,normal){
+   const leader=coupling(record)?.root;
+   if(!leader||leader.dof===null||leader.lower>=leader.upper)return null;
+   let coupled=false;
+   for(let edge=parents.get(path);edge;edge=parents.get(edge.parent)){
+    if(edge.data.mimic&&coupling(edge)?.root===leader){coupled=true;break;}
+   }
+   const depth=new Vector3().copy(normal);
+   if(!coupled||!Number.isFinite(depth.lengthSq())||depth.lengthSq()<1e-12)return null;
+   depth.normalize();
+   const link=body(path).link;
+   const grab=new Vector3().copy(point).applyMatrix4(rigid(link).invert());
+   const contact=()=>grab.clone().applyMatrix4(rigid(link)).projectOnPlane(depth);
+   const sampleStep=leader.angular?1:.001/scale;
+   const clamp=/** @param {number} coordinate */ coordinate=>Math.max(leader.lower,Math.min(leader.upper,coordinate));
+   return /** @param {import('three').Vector3Like} position */ function move(position){
+    if(![position.x,position.y,position.z].every(Number.isFinite))return false;
+    const target=new Vector3().copy(position).projectOnPlane(depth);
+    let moved=false;
+    for(let i=0;i<6;i++){
+     const current=value(leader), start=contact(), previous=saveCoordinates();
+     let bestValue=current,bestError=start.distanceToSquared(target);
+     // Probe the composed linkage, including mimic and closure motion, without publishing trial poses.
+     const restore=()=>{for(const entry of previous)entry.record.joint.setDoFValue(entry.dof,entry.value);};
+     const sample=/** @param {number} coordinate */ coordinate=>{
+      if(coordinate===current)return start;
+      restore();
+      if(!applyValue(leader,coordinate))return null;
+      world.updateMatrixWorld(true);
+      const actual=contact(),error=actual.distanceToSquared(target);
+      if(error<bestError){bestValue=coordinate;bestError=error;}
+      return actual;
+     };
+     let low=clamp(current-sampleStep),high=clamp(current+sampleStep);
+     const a=sample(low),b=sample(high);
+     if(!a)low=current;
+     if(!b)high=current;
+     if(high>low){
+      const tangent=(b||start).clone().sub(a||start).divideScalar(high-low);
+      const error=target.clone().sub(start),norm=tangent.lengthSq();
+      if(norm>0){
+       const maxStep=leader.angular?10:Math.max(sampleStep,error.length()*2);
+       let step=Math.max(-maxStep,Math.min(maxStep,error.dot(tangent)/norm));
+       for(let backtrack=0;backtrack<4;backtrack++,step*=.5){
+        const priorError=bestError;
+        sample(clamp(current+step));
+        if(bestError<priorError)break;
+       }
+      }
+     }
+     restore();
+     if(bestValue===current||!applyValue(leader,bestValue)){world.updateMatrixWorld(true);break;}
+     world.updateMatrixWorld(true);moved=true;
+    }
+    if(moved)sync();
+    return moved;
+   };
   }
   return {
    mode:/** @type {const} */('interaction'),bodies,joints,unsupported,adaptations,roots,metersPerUnit:scale,
@@ -354,6 +424,7 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
     dragStart=drivePositions();
     updatePoses();
     drag=beginPointDrag?.(path,position,options.screenSpace?options.normal:undefined)??null;
+    if(!drag&&dragMode==='point'&&options.screenSpace&&options.normal)drag=beginCoupledPointDrag(path,record,position,options.normal);
     if(drag)return true;
     const parent=record.parent?rigid(body(record.parent).link):identity;
     const origin=parent.clone().multiply(frame(record.data,record.sign<0?1:0)),p=new Vector3(),q=new Quaternion();origin.decompose(p,q,new Vector3());

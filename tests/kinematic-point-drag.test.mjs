@@ -31,6 +31,53 @@ function sweep(mechanism,from,to) {
     for(let i=1;i<=20;i++)mechanism.moveDrag(from.clone().lerp(to,i/20));
 }
 
+test('screen-space dragging follows either jaw of a counter-rotating gripper and can reverse', async () => {
+    const snapshot = table();
+    snapshot.bodies = [];
+    snapshot.joints = [];
+    for (const [side, sign] of [['Left', 1], ['Right', -1]]) {
+        const arm = `/${side}Arm`, jaw = `/${side}Jaw`, frame = [0, sign, 0];
+        const hinge = joint(`/${side}Hinge`, 'revolute', '', arm, zero, zero, 'Z');
+        const counter = joint(`/${side}Counter`, 'revolute', arm, jaw, frame, zero, 'Z');
+        hinge.limit = {enabled: true, lower: 0, upper: 60};
+        counter.limit = {enabled: true, lower: -60, upper: 0};
+        counter.mimic = {joint: '/LeftHinge', multiplier: -1, offset: 0};
+        if (side === 'Right') hinge.mimic = {joint: '/LeftHinge', multiplier: 1, offset: 0};
+        snapshot.bodies.push(body(arm), body(jaw, frame));
+        snapshot.joints.push(hinge, counter);
+    }
+
+    const mechanism = await createMechanism({snapshot, dragMode: 'point'});
+    try {
+        for (const [side, sign] of [['Left', 1], ['Right', -1]]) {
+            for (const normal of [new Vector3(0, 0, 1), new Vector3(.3, .5, 1).normalize()]) {
+                mechanism.reset();
+                mechanism.play();
+                const path = `/${side}Jaw`;
+                const offset = new Vector3(0, sign * .2, 0);
+                const start = new Vector3(0, sign, 0).add(offset);
+                assert.equal(mechanism.beginDrag(path, start, {screenSpace: true, normal}), true);
+                let pointer = start;
+                for (const angle of [26, 6, 0]) {
+                    const radians = angle * Math.PI / 180;
+                    const expected = new Vector3(-sign * Math.sin(radians), sign * Math.cos(radians), 0).add(offset);
+                    const target = expected.clone().sub(start).projectOnPlane(normal).add(start);
+                    sweep(mechanism, pointer, target);
+                    pointer = target;
+                    for (const side of ['Left', 'Right']) {
+                        close(mechanism.getJointValue(`/${side}Hinge`), angle);
+                        close(mechanism.getJointValue(`/${side}Counter`), -angle);
+                    }
+                    const jaw = mechanism.bodies.get(path);
+                    const actual = offset.clone().applyQuaternion(jaw.rotation).add(jaw.position);
+                    assert.ok(actual.sub(expected).projectOnPlane(normal).length() < 1e-4);
+                }
+                mechanism.endDrag();
+            }
+        }
+    } finally { mechanism.dispose(); }
+});
+
 for(const [scale,reversed] of [[1,false],[.001,true]]) {
     test(`point mode reaches a picked fixed tool in ${scale} m units, reversed ${reversed}`,async()=>{
         const snapshot=table(scale,reversed);
