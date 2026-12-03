@@ -49,39 +49,29 @@ export function driveForceLimit(drive, angular, inertia, scale, kilograms) {
     return drive.acceleration ? limit * (angular ? Math.PI / 180 : scale) * inertia : limit * kilograms * scale ** (angular ? 2 : 1);
 }
 
+/** @param {Map<string,JointRecord>} parents @param {string} path */
+export function chainTo(parents, path) {
+    const chain = [];
+    for (let edge = parents.get(path); edge; edge = parents.get(edge.parent)) chain.push(edge);
+    return chain;
+}
+
 /** Build a position-only goal at the actual contact on an open serial chain.
- * The mechanism handles closed and coupled components separately.
+ * The mechanism uses the constrained solve when a linkage affects this contact.
  * With `dynamics` and a solver that supports degree of freedom weights, lighter joints
  * move first. Authored drives act on the pose after release (see kinematics.js).
  * @param {import('./kinematics-types.js').KinematicsModule} core
  * @param {Map<string,import('./kinematics.js').BodyRecord>} bodies
- * @param {Map<string,JointRecord>} joints @param {Map<string,JointRecord>} parents
+ * @param {Map<string,JointRecord>} parents
  * @param {number} scale Metres per authored unit. @param {()=>void} sync @param {DragDynamics} [dynamics] */
-export function pointDragFactory(core, bodies, joints, parents, scale, sync, dynamics) {
+export function pointDragFactory(core, bodies, parents, scale, sync, dynamics) {
     const {Link, Joint, Goal, Solver, DOF} = core;
     if (!Goal) throw new TypeError('Point dragging requires a kinematics module with Goal.');
 
-    /** World-attached branches can move independently even though they share the world frame.
-     * @param {string} path */
-    function component(path) {
-        for (let edge = parents.get(path); edge?.parent; edge = parents.get(path)) path = edge.parent;
-        return path;
-    }
-    const constrained = new Set();
-    for (const edge of joints.values()) {
-        if (edge.closure || edge.data.mimic) {
-            constrained.add(component(edge.parent));
-            constrained.add(component(edge.child));
-            const driver = edge.data.mimic && joints.get(edge.data.mimic.joint);
-            if (driver) constrained.add(component(driver.child));
-        }
-    }
     /** @param {string} path @param {import('three').Vector3Like} point
      * @param {import('three').Vector3Like} [normal] Camera-facing drag plane, if any. */
     return function begin(path, point, normal) {
-        if (constrained.has(component(path))) return null;
-        const chain = [];
-        for (let edge = parents.get(path); edge; edge = parents.get(edge.parent)) chain.push(edge);
+        const chain = chainTo(parents, path);
         if (chain.filter(edge => edge.dof !== null && edge.lower < edge.upper).length < 2 ||
             chain.some(edge => edge.data.type === 'spherical')) return null;
         chain.reverse();

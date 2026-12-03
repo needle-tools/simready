@@ -26,20 +26,19 @@ export function createMechanism({ snapshot, bindVisuals, loadKinematics, dragMod
     /** @param {string} path @param {import('./index.js').PhysicsRotation} next */
     setJointRotation(path: string, next: import("./index.js").PhysicsRotation): boolean;
     jointForBody: (path: string) => JointRecord | null;
-    /** Whether `beginDrag` would accept this body now. @param {string} path */
-    canDrag(path: string): boolean;
+    /** Whether `beginDrag` would accept this target now.
+     * @param {string} path @param {Pick<MechanismDragOptions,'jointPath'>} [options] */
+    canDrag(path: string, options?: Pick<MechanismDragOptions, "jointPath">): boolean;
     /** @param {import('three').Object3D} object @param {number} [index] */
     bodyForObject(object: import("three").Object3D, index?: number): {
         data: import("./rapier.js").PhysicsBody;
     } | null | undefined;
     /** `normal` is the drag plane's normal in mechanism coordinates. A hinge seen nearly edge-on
      * rolls with the pointer along its rim. `screenSpace` lets point IK leave depth unconstrained.
+     * `jointOnly` uses FK for a body grab. A `jointPath` targets that joint directly and implies FK.
      * @param {string} path @param {import('three').Vector3Like} position
-     * @param {{normal?:import('three').Vector3Like,screenSpace?:boolean}} [options] */
-    beginDrag(path: string, position: import("three").Vector3Like, options?: {
-        normal?: import("three").Vector3Like;
-        screenSpace?: boolean;
-    }): boolean;
+     * @param {MechanismDragOptions} [options] */
+    beginDrag(path: string, position: import("three").Vector3Like, options?: MechanismDragOptions): boolean;
     /** @param {import('three').Vector3Like} position @returns {boolean | void} Point solves report whether the pose advanced. */
     moveDrag(position: import("three").Vector3Like): boolean | void;
     endDrag(): void;
@@ -94,6 +93,12 @@ export type JointRecord = {
     initialRotation: Quaternion | null;
 };
 export type Mechanism = Awaited<ReturnType<typeof createMechanism>>;
+export type MechanismDragOptions = {
+    normal?: import("three").Vector3Like;
+    screenSpace?: boolean;
+    jointOnly?: boolean;
+    jointPath?: string;
+};
 export type MechanismOptions = {
     snapshot: PhysicsSnapshot;
     dragMode?: "joint" | "point";

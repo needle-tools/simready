@@ -10,15 +10,17 @@ export function effectiveInertia(edge: JointRecord, bodies: Map<string, import("
  * @param {import('./index.js').PhysicsDrive} drive @param {boolean} angular @param {number} inertia
  * @param {number} scale @param {number} kilograms */
 export function driveForceLimit(drive: import("./index.js").PhysicsDrive, angular: boolean, inertia: number, scale: number, kilograms: number): number;
+/** @param {Map<string,JointRecord>} parents @param {string} path */
+export function chainTo(parents: Map<string, JointRecord>, path: string): import("./kinematics.js").JointRecord[];
 /** Build a position-only goal at the actual contact on an open serial chain.
- * The mechanism handles closed and coupled components separately.
+ * The mechanism uses the constrained solve when a linkage affects this contact.
  * With `dynamics` and a solver that supports degree of freedom weights, lighter joints
  * move first. Authored drives act on the pose after release (see kinematics.js).
  * @param {import('./kinematics-types.js').KinematicsModule} core
  * @param {Map<string,import('./kinematics.js').BodyRecord>} bodies
- * @param {Map<string,JointRecord>} joints @param {Map<string,JointRecord>} parents
+ * @param {Map<string,JointRecord>} parents
  * @param {number} scale Metres per authored unit. @param {()=>void} sync @param {DragDynamics} [dynamics] */
-export function pointDragFactory(core: import("./kinematics-types.js").KinematicsModule, bodies: Map<string, import("./kinematics.js").BodyRecord>, joints: Map<string, JointRecord>, parents: Map<string, JointRecord>, scale: number, sync: () => void, dynamics?: DragDynamics): (path: string, point: import("three").Vector3Like, normal?: import("three").Vector3Like) => ((position: import("three").Vector3Like) => boolean | undefined) | null;
+export function pointDragFactory(core: import("./kinematics-types.js").KinematicsModule, bodies: Map<string, import("./kinematics.js").BodyRecord>, parents: Map<string, JointRecord>, scale: number, sync: () => void, dynamics?: DragDynamics): (path: string, point: import("three").Vector3Like, normal?: import("three").Vector3Like) => ((position: import("three").Vector3Like) => boolean | undefined) | null;
 export type JointRecord = import("./kinematics.js").JointRecord;
 export type Frame = import("./kinematics-types.js").Frame;
 export type DragDynamics = {

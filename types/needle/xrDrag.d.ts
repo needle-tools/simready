@@ -7,7 +7,7 @@
  * @template {PointerDragController} C
  * @param {{context:Pick<import('@needle-tools/engine').Context,'input'|'xrSession'>,
  * controller:C|(()=>C|null|undefined),root?:Object3D|(()=>Object3D|null|undefined),
- * pick?:(event:SpatialEvent,raycaster:Raycaster,controller:C)=>{path:string,point:Vector3}|null|undefined,
+ * pick?:(event:SpatialEvent,raycaster:Raycaster,controller:C)=>import('../three/pointerDrag.js').DragHit|null|undefined,
  * onDraggingChange?:(active:boolean)=>void,onMove?:()=>void}} options
  * The controller accepts points in `root` coordinates, or world coordinates if
  * no root is supplied. A custom picker always returns a world-space hit.
@@ -16,10 +16,7 @@ export function bindNeedleXRDrag<C extends PointerDragController>({ context, con
     context: Pick<import("@needle-tools/engine").Context, "input" | "xrSession">;
     controller: C | (() => C | null | undefined);
     root?: Object3D | (() => Object3D | null | undefined);
-    pick?: (event: SpatialEvent, raycaster: Raycaster, controller: C) => {
-        path: string;
-        point: Vector3;
-    } | null | undefined;
+    pick?: (event: SpatialEvent, raycaster: Raycaster, controller: C) => import("../three/pointerDrag.js").DragHit | null | undefined;
     onDraggingChange?: (active: boolean) => void;
     onMove?: () => void;
 }): {
@@ -31,4 +28,3 @@ export type SpatialEvent = import("@needle-tools/engine").NEPointerEvent;
 export type Object3D = import("three").Object3D;
 export type PointerDragController = import("../three/pointerDrag.js").PointerDragController;
 import { Raycaster } from 'three';
-import { Vector3 } from 'three';

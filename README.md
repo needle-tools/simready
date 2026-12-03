@@ -241,7 +241,7 @@ bindings. It preserves each visual's initial offset from its owning body.
 
 ## Dragging articulated parts
 
-Enable point dragging to pose an open chain by grabbing its surface. Picking a lamp shade can move both the shoulder and the elbow. Lighter joints move first, weighted by the mass each one carries from `computeMassProperties`. The pointer always wins while dragging; a driven joint you move keeps its new value as its drive target (see [kinematic posing](docs/kinematic-posing.md)). Hinges, drawers, mimic joints and closed linkages retain their joint constraints. The default `dragMode` is `'joint'` for applications that drive one coordinate at a time.
+Enable point dragging to pose an articulated chain by grabbing its surface. Picking a lamp shade can move both the shoulder and the elbow. The point solver biases open chains toward lighter joints using `computeMassProperties`. When the grab involves a mimic joint or a closed loop, the solver uses the mechanism's independent joint coordinates and checks the loop before applying each pose. Authored position drives take over after release. The default `dragMode` is `'joint'` for applications that drive one coordinate at a time. See [kinematic posing](docs/kinematic-posing.md).
 
 ```js
 import {bindPointerDrag} from '@needle-tools/simready/three';
@@ -273,6 +273,8 @@ mechanism.dispose();
 The adapter raycasts the nearest visible surface and respects instance bindings. Accepted grabs follow a camera-facing plane through the hit. A hinge seen nearly edge-on rolls with the pointer's travel across its axis; others follow the pointer around the axis. Misses, stationary foreground parts and modified clicks remain available to camera controls. Hosts with their own picking can supply `pick(event, raycaster, controller)` and return a body path and world-space hit point. Call `pointer.cancel()` before replacing a live controller.
 
 For point IK, `bindPointerDrag` passes `{normal, screenSpace: true}` so joints can move in depth while following the cursor across the view. Custom 2D bindings can pass the same options to `beginDrag`.
+
+To let users switch to FK without resetting the mechanism, pass `jointOnly: true` in the pick result or in the options to `beginDrag`. A pick result with `jointPath` drives that exact joint, such as when the pointer hits a helper from `createJointHelpers`. Both respect the joint's limits and its mimic or closed-loop constraints. For a direct joint pick, `onHoverChange` reports the joint path.
 
 In a Needle Engine XR session, use `bindNeedleXRDrag` from `@needle-tools/simready/needle` with `{context, controller: mechanism, root: mechanism.root}`. It follows the spatial pointer's world-space ray at the grabbed surface's depth. Pass a `pick` callback for host-specific picking and dispose the binding when unloading the asset. Other XR hosts can pass local tracked points directly to `beginDrag`, `moveDrag` and `endDrag`.
 

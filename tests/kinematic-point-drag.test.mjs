@@ -329,9 +329,65 @@ test('a serial mimic follows its authored actuator in point mode',async()=>{
     try {
         m.play();
         assert.equal(m.beginDrag('/Tip',new Vector3(2,0,1)),true);
-        m.moveDrag(new Vector3(2.45,.4,1));
+        sweep(m,new Vector3(2,0,1),new Vector3(2.2,.4,1));
         close(m.getJointValue('/X'),.2);close(m.getJointValue('/Y'),.4);
     }finally{m.dispose();}
+});
+
+test('a coupled tool leaves the arm free for IK, FK, and explicit joint grabs', async () => {
+    const snapshot = table();
+    snapshot.bodies.push(body('/Jaw', [2, 0, 1]), body('/Follower', [2, 0, 1]));
+    snapshot.joints.push(joint('/JawDrive', 'prismatic', '/Tip', '/Jaw'));
+    snapshot.joints.push({
+        ...joint('/JawFollower', 'prismatic', '/Tip', '/Follower'),
+        mimic:{joint:'/JawDrive', multiplier:-1, offset:0},
+    });
+    const mechanism = await createMechanism({snapshot, dragMode:'point'});
+    const start = new Vector3(2, 0, 1), target = new Vector3(2.3, .4, 1);
+    try {
+        mechanism.play();
+        assert.ok(mechanism.beginDrag('/Tip', start));
+        sweep(mechanism, start, target);
+        close(mechanism.getJointValue('/X'), .3);
+        close(mechanism.getJointValue('/Y'), .4);
+        close(mechanism.getJointValue('/JawDrive'), 0);
+
+        mechanism.reset();
+        mechanism.play();
+        assert.ok(mechanism.beginDrag('/Tip', start, {jointOnly:true}));
+        sweep(mechanism, start, target);
+        mechanism.endDrag();
+        close(mechanism.getJointValue('/X'), 0);
+        close(mechanism.getJointValue('/Y'), .4);
+
+        assert.equal(mechanism.canDrag('/Tip', {jointPath:'/Mount'}), false);
+        assert.equal(mechanism.beginDrag('/Tip', start, {jointPath:'/Mount'}), false);
+        assert.ok(mechanism.canDrag('/Follower', {jointPath:'/JawFollower'}));
+        assert.ok(mechanism.beginDrag('/Follower', start, {jointPath:'/JawFollower'}));
+        mechanism.moveDrag(new Vector3(1.9, 0, 1));
+        close(mechanism.getJointValue('/JawDrive'), .1);
+        close(mechanism.getJointValue('/JawFollower'), -.1);
+        close(mechanism.getJointValue('/X'), 0);
+        close(mechanism.getJointValue('/Y'), .4);
+    } finally { mechanism.dispose(); }
+});
+
+test('a zero-ratio mimic stays fixed while its tool follows the other joints', async () => {
+    const snapshot = table();
+    snapshot.joints[2] = {
+        ...joint('/Mount', 'prismatic', '/Slide', '/Tip', [0,0,1]),
+        mimic:{joint:'/X', multiplier:0, offset:0},
+    };
+    const mechanism = await createMechanism({snapshot, dragMode:'point'});
+    try {
+        mechanism.play();
+        const start = new Vector3(2, 0, 1);
+        assert.ok(mechanism.beginDrag('/Tip', start));
+        sweep(mechanism, start, new Vector3(2.3, .4, 1));
+        close(mechanism.getJointValue('/X'), .3);
+        close(mechanism.getJointValue('/Y'), .4);
+        close(mechanism.getJointValue('/Mount'), 0);
+    } finally { mechanism.dispose(); }
 });
 
 test('glTF point dragging follows a picked location offset from a hinged tool body',async()=>{
@@ -357,7 +413,7 @@ test('glTF point dragging follows a picked location offset from a hinged tool bo
     }finally{m.dispose();}
 });
 
-test('a closed assembly retains its actuator, while another world-attached tool can reach in two axes',async()=>{
+test('a closed assembly follows the point in two axes while keeping its guide and the other assembly in place',async()=>{
     const snapshot=table();
     snapshot.joints.push(joint('/Guide','prismatic','/Carriage','/Slide',zero,zero,'Y'));
     snapshot.bodies.push(body('/OtherBase'),body('/OtherEnd'));
@@ -370,8 +426,10 @@ test('a closed assembly retains its actuator, while another world-attached tool 
         const start=new Vector3(2,0,1);
         assert.equal(m.beginDrag('/Tip',start),true);
         sweep(m,start,new Vector3(2.2,.3,1));
-        close(m.getJointValue('/X'),0);close(m.getJointValue('/Y'),.3);
+        close(m.getJointValue('/X'),.2);close(m.getJointValue('/Y'),.3);
         close(m.getJointValue('/Guide'),.3);
+        close(m.getJointValue('/OtherX'),0);close(m.getJointValue('/OtherY'),0);
+        m.endDrag();
         assert.equal(m.beginDrag('/OtherEnd',new Vector3()),true);
         sweep(m,new Vector3(),new Vector3(.2,.25,0));
         close(m.getJointValue('/OtherX'),.2);close(m.getJointValue('/OtherY'),.25);

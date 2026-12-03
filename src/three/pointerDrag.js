@@ -4,11 +4,13 @@ import {rigidSkinHitJoint, updatePickRoots} from './skinPicking.js';
 
 /** @typedef {import('three').Object3D} Object3D */
 /** @typedef {import('three').Camera} Camera */
-/** @typedef {{beginDrag(path:string, point:Vector3, options?:{normal?:Vector3,screenSpace?:boolean}):boolean, moveDrag(point:Vector3):boolean|void, endDrag():void,
- * canDrag?:(path:string)=>boolean,
+/** @typedef {import('../kinematics.js').MechanismDragOptions} DragOptions */
+/** @typedef {{path:string,point:Vector3,jointPath?:string,jointOnly?:boolean}} DragHit */
+/** @typedef {{beginDrag(path:string, point:Vector3, options?:DragOptions):boolean, moveDrag(point:Vector3):boolean|void, endDrag():void,
+ * canDrag?:(path:string,options?:Pick<DragOptions,'jointPath'>)=>boolean,
  * bodyForObject?:(object:Object3D,instanceIndex?:number)=>{data:{path:string}}|null|undefined}} PointerDragController */
 
-/** @param {Object3D|null|undefined} scene @param {Raycaster} ray @param {PointerDragController} target */
+/** @param {Object3D|null|undefined} scene @param {Raycaster} ray @param {PointerDragController} target @returns {DragHit|null} */
 export function pickDragBody(scene, ray, target) {
     if (!scene || !target.bodyForObject) return null;
     for (const hit of ray.intersectObjects(updatePickRoots(scene), true)) {
@@ -33,12 +35,12 @@ export function pickDragBody(scene, ray, target) {
  * active drag are consumed, so navigation that started on the press does not move.
  * The drag plane passes through the hit point and faces the camera at grab time.
  * The binding never styles the element: hosts set cursors from `onHoverChange`
- * (the draggable part under an idle pointer, or null) and `onDraggingChange`.
+ * (the draggable body or explicit joint under an idle pointer, or null) and `onDraggingChange`.
  *
  * @template {PointerDragController} C
  * @param {{element:HTMLElement, camera:Camera|(()=>Camera|null|undefined),
  * controller:C|(()=>C|null|undefined), root?:Object3D|(()=>Object3D|null|undefined),
- * pick?:(event:PointerEvent,raycaster:Raycaster,controller:C)=>{path:string,point:Vector3}|null|undefined,
+ * pick?:(event:PointerEvent,raycaster:Raycaster,controller:C)=>DragHit|null|undefined,
  * onDraggingChange?:(active:boolean)=>void,onHoverChange?:(path:string|null)=>void,onMove?:()=>void}} options
  * `root` is the controller's local coordinate frame. Omit it for world-space
  * physics and supply a picker. Custom pickers always return world-space points.
@@ -94,9 +96,9 @@ export function bindPointerDrag({element, camera, controller, root, pick, onDrag
         if (drag || disposed || !onHoverChange) return;
         const target = getController();
         if (!target || event.buttons) { setHovered(null); return; }
-        const found = hitAt(event, target);
-        const path = found && (target.canDrag ? target.canDrag(found.hit.path) : true) ? found.hit.path : null;
-        setHovered(path);
+        const hit = hitAt(event, target)?.hit;
+        const accepted = hit && (target.canDrag?.(hit.path, hit) ?? true);
+        setHovered(accepted ? hit.jointPath ?? hit.path : null);
     }
 
     /** Raycasting a large scene on every pointer move is costly; evaluate the
@@ -162,10 +164,10 @@ export function bindPointerDrag({element, camera, controller, root, pick, onDrag
         // The drag plane's normal, in the controller's frame, tells a hinge how it is seen.
         const normal = view.getWorldDirection(new Vector3());
         if (frame) normal.transformDirection(frame.matrixWorld.clone().invert());
-        if (!target.beginDrag(hit.path, point, {normal, screenSpace:true})) return;
+        if (!target.beginDrag(hit.path, point, {normal, screenSpace:true, jointPath:hit.jointPath, jointOnly:hit.jointOnly})) return;
         drag = {pointerId:event.pointerId, controller:target, root:frame};
         dropPendingHover();
-        setHovered(hit.path);
+        setHovered(hit.jointPath ?? hit.path);
         plane.setFromNormalAndCoplanarPoint(view.getWorldDirection(point), hit.point);
         doc.addEventListener('pointermove', move, capture);
         doc.addEventListener('pointerup', up, capture);

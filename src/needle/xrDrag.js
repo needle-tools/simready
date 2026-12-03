@@ -12,7 +12,7 @@ import {pickDragBody} from '../three/pointerDrag.js';
  * @template {PointerDragController} C
  * @param {{context:Pick<import('@needle-tools/engine').Context,'input'|'xrSession'>,
  * controller:C|(()=>C|null|undefined),root?:Object3D|(()=>Object3D|null|undefined),
- * pick?:(event:SpatialEvent,raycaster:Raycaster,controller:C)=>{path:string,point:Vector3}|null|undefined,
+ * pick?:(event:SpatialEvent,raycaster:Raycaster,controller:C)=>import('../three/pointerDrag.js').DragHit|null|undefined,
  * onDraggingChange?:(active:boolean)=>void,onMove?:()=>void}} options
  * The controller accepts points in `root` coordinates, or world coordinates if
  * no root is supplied. A custom picker always returns a world-space hit.
@@ -53,7 +53,7 @@ export function bindNeedleXRDrag({context, controller, root, pick, onDraggingCha
             frameRoot.worldToLocal(point);
             normal.transformDirection(inverse.copy(frameRoot.matrixWorld).invert());
         }
-        if (!target.beginDrag(hit.path, point, {normal})) return;
+        if (!target.beginDrag(hit.path, point, {normal, jointPath:hit.jointPath, jointOnly:hit.jointOnly})) return;
         drag = {pointerId:event.pointerId, controller:target, root:frameRoot,
             distance:event.ray.origin.distanceTo(hit.point), session:context.xrSession};
         drag.session?.addEventListener('end', cancel);

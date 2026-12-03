@@ -15,10 +15,12 @@ isDynamic():boolean}} BodyPose */
 /** @typedef {{data:PhysicsJoint,joint:Joint,sign:number,angular:boolean,dof:number|null,
  * parent:string,child:string,closure:boolean,lower:number,upper:number,initial:number,rotationDofs:number[],initialRotation:Quaternion|null}} JointRecord */
 /** @typedef {Awaited<ReturnType<typeof createMechanism>>} Mechanism */
+/** @typedef {{normal?:import('three').Vector3Like,screenSpace?:boolean,jointOnly?:boolean,jointPath?:string}} MechanismDragOptions */
 /** @typedef {{snapshot:PhysicsSnapshot,dragMode?:'joint'|'point',loadKinematics?:()=>Promise<unknown>,framePolicy?:'strict'|'preserve-rest',
  * bindVisuals?:(bodies:MechanismBodies,warn:(item:{path:string,type?:string},reason:string)=>void)=>VisualBinding|Promise<VisualBinding>}} MechanismOptions */
 
-import {driveForceLimit,effectiveInertia,pointDragFactory} from './kinematicPointDrag.js';
+import {chainTo,driveForceLimit,effectiveInertia,pointDragFactory} from './kinematicPointDrag.js';
+import {beginConstrainedPointDrag} from './constrainedPointDrag.js';
 import {authoredAngle} from './jointCoordinates.js';
 import {Euler,Matrix4,Quaternion,Vector3} from 'three';
 import {loadKinematicsModule} from './kinematics-types.js';
@@ -203,11 +205,22 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
   }
   let solver=closures.length?new Solver(world):null;
   if(solver){solver.maxIterations=30;solver.translationConvergeThreshold=tolerance;solver.rotationConvergeThreshold=1e-5;solver.useSVD=true;}
+  /** @param {JointRecord} record */
+  function isMovable(record){
+   return !!(record.rotationDofs.length||record.dof!==null&&record.lower<record.upper)&&!!coupling(record)?.gain;
+  }
   /** @param {string} path @returns {JointRecord|null} */
   function jointForBody(path){
    let record=parents.get(path),seen=new Set();
-   while(record&&!seen.has(record)){seen.add(record);if((record.rotationDofs.length||record.dof!==null&&record.lower<record.upper)&&coupling(record)?.gain!==0)return source(record)?record:null;record=parents.get(record.parent);}
+   while(record&&!seen.has(record)){seen.add(record);if(isMovable(record))return record;record=parents.get(record.parent);}
    return null;
+  }
+  /** @param {string} path @param {string} [jointPath] */
+  function dragJoint(path,jointPath){
+   if(!playing||!valid||disposed)return null;
+   if(jointPath===undefined)return jointForBody(path);
+   const record=joints.get(jointPath);
+   return record&&isMovable(record)?record:null;
   }
   function updatePoses(){world.updateMatrixWorld(true);for(const item of bodies.values())rigid(item.link).decompose(item.position,item.rotation,new Vector3());}
   updatePoses();
@@ -223,7 +236,7 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
    return {pivot:p,axis:axis(record.data.axis).applyQuaternion(q)};
   }
   const dynamics={masses,kilograms,jointAxis};
-  const beginPointDrag=dragMode==='point'?pointDragFactory(core,bodies,joints,parents,scale,sync,dynamics):null;
+  const beginPointDrag=dragMode==='point'?pointDragFactory(core,bodies,parents,scale,sync,dynamics):null;
   const driveJoints=[...joints.values()].filter(record=>record.data.drive?.enabled&&record.data.drive.stiffness>0&&
    record.dof!==null&&!record.closure&&!record.data.mimic&&record.lower<record.upper);
   /** Velocity of each spring activated by a pose. @type {Map<JointRecord,number>} */
@@ -321,66 +334,46 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
    if(!applyValue(record,next))return false;
    sync();return true;
   }
-  /** Solve the projected contact along the driver shared by the grabbed body's mimic joints.
-   * @param {string} path @param {JointRecord} record @param {import('three').Vector3Like} point
-   * @param {import('three').Vector3Like} normal */
-  function beginCoupledPointDrag(path,record,point,normal){
-   const leader=coupling(record)?.root;
-   if(!leader||leader.dof===null||leader.lower>=leader.upper)return null;
-   let coupled=false;
-   for(let edge=parents.get(path);edge;edge=parents.get(edge.parent)){
-    if(edge.data.mimic&&coupling(edge)?.root===leader){coupled=true;break;}
+  /** @param {JointRecord[]} edges */
+  function independentJoints(edges){
+   /** @type {Set<JointRecord>} */
+   const records=new Set();
+   for(const edge of edges){
+    const relation=coupling(edge);
+    if(relation?.gain)records.add(relation.root);
    }
-   const depth=new Vector3().copy(normal);
-   if(!coupled||!Number.isFinite(depth.lengthSq())||depth.lengthSq()<1e-12)return null;
-   depth.normalize();
-   const link=body(path).link;
-   const grab=new Vector3().copy(point).applyMatrix4(rigid(link).invert());
-   const contact=()=>grab.clone().applyMatrix4(rigid(link)).projectOnPlane(depth);
-   const sampleStep=leader.angular?1:.001/scale;
-   const clamp=/** @param {number} coordinate */ coordinate=>Math.max(leader.lower,Math.min(leader.upper,coordinate));
-   return /** @param {import('three').Vector3Like} position */ function move(position){
-    if(![position.x,position.y,position.z].every(Number.isFinite))return false;
-    const target=new Vector3().copy(position).projectOnPlane(depth);
-    let moved=false;
-    for(let i=0;i<6;i++){
-     const current=value(leader), start=contact(), previous=saveCoordinates();
-     let bestValue=current,bestError=start.distanceToSquared(target);
-     // Probe the composed linkage, including mimic and closure motion, without publishing trial poses.
-     const restore=()=>{for(const entry of previous)entry.record.joint.setDoFValue(entry.dof,entry.value);};
-     const sample=/** @param {number} coordinate */ coordinate=>{
-      if(coordinate===current)return start;
-      restore();
-      if(!applyValue(leader,coordinate))return null;
-      world.updateMatrixWorld(true);
-      const actual=contact(),error=actual.distanceToSquared(target);
-      if(error<bestError){bestValue=coordinate;bestError=error;}
-      return actual;
-     };
-     let low=clamp(current-sampleStep),high=clamp(current+sampleStep);
-     const a=sample(low),b=sample(high);
-     if(!a)low=current;
-     if(!b)high=current;
-     if(high>low){
-      const tangent=(b||start).clone().sub(a||start).divideScalar(high-low);
-      const error=target.clone().sub(start),norm=tangent.lengthSq();
-      if(norm>0){
-       const maxStep=leader.angular?10:Math.max(sampleStep,error.length()*2);
-       let step=Math.max(-maxStep,Math.min(maxStep,error.dot(tangent)/norm));
-       for(let backtrack=0;backtrack<4;backtrack++,step*=.5){
-        const priorError=bestError;
-        sample(clamp(current+step));
-        if(bestError<priorError)break;
-       }
-      }
-     }
-     restore();
-     if(bestValue===current||!applyValue(leader,bestValue)){world.updateMatrixWorld(true);break;}
-     world.updateMatrixWorld(true);moved=true;
+   return records;
+  }
+  const mimicDrivers=independentJoints([...joints.values()].filter(edge=>edge.data.mimic));
+  const loopGroups=closures.map(edge=>{
+   const a=new Set(chainTo(parents,edge.parent)),b=new Set(chainTo(parents,edge.child));
+   // A joint upstream of both ends carries their shared frame without opening the loop.
+   const members=[edge,...[...a].filter(record=>!b.has(record)),...[...b].filter(record=>!a.has(record))];
+   return {edge,drivers:independentJoints(members)};
+  });
+  /** @param {string} path @param {import('three').Vector3Like} point @param {import('three').Vector3Like} [normal] */
+  function constrainedDrag(path,point,normal){
+   const chain=chainTo(parents,path);
+   const drivers=independentJoints(chain);
+   const loops=new Set();
+   let expanded=true;
+   while(expanded){
+    expanded=false;
+    for(const group of loopGroups){
+     if(loops.has(group.edge)||![...group.drivers].some(record=>drivers.has(record)))continue;
+     loops.add(group.edge);
+     for(const record of group.drivers)drivers.add(record);
+     expanded=true;
     }
-    if(moved)sync();
-    return moved;
-   };
+   }
+   if(!loops.size&&!chain.some(record=>record.data.mimic)&&![...drivers].some(record=>mimicDrivers.has(record)))return null;
+   const coordinates=[...drivers].flatMap(record=>{
+    const dofs=record.rotationDofs.length?record.rotationDofs:record.dof!==null&&record.lower<record.upper?[record.dof]:[];
+    return dofs.map(dof=>({record,dof,unit:record.angular?1:scale}));
+   });
+   if(!coordinates.length)return null;
+   return beginConstrainedPointDrag({link:body(path).link,point,normal,coordinates,closures:[...loops],scale,
+    update(){mimic();world.updateMatrixWorld(true);},feasible:closeEnough,sync});
   }
   return {
    mode:/** @type {const} */('interaction'),bodies,joints,unsupported,adaptations,roots,metersPerUnit:scale,
@@ -410,22 +403,26 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
     return ok;
    },
    jointForBody,
-   /** Whether `beginDrag` would accept this body now. @param {string} path */
-   canDrag(path){return playing&&valid&&!disposed&&!!jointForBody(path);},
+   /** Whether `beginDrag` would accept this target now.
+    * @param {string} path @param {Pick<MechanismDragOptions,'jointPath'>} [options] */
+   canDrag(path,options){return !!dragJoint(path,options?.jointPath);},
    /** @param {import('three').Object3D} object @param {number} [index] */
    bodyForObject(object,index){return valid?binding.bodyForObject(object,index):null;},
    /** `normal` is the drag plane's normal in mechanism coordinates. A hinge seen nearly edge-on
     * rolls with the pointer along its rim. `screenSpace` lets point IK leave depth unconstrained.
+    * `jointOnly` uses FK for a body grab. A `jointPath` targets that joint directly and implies FK.
     * @param {string} path @param {import('three').Vector3Like} position
-    * @param {{normal?:import('three').Vector3Like,screenSpace?:boolean}} [options] */
+    * @param {MechanismDragOptions} [options] */
    beginDrag(path,position,options={}){
-    const record=jointForBody(path);if(!playing||!valid||!record)return false;
+    const record=dragJoint(path,options.jointPath);if(!record)return false;
     for(const record of activeDrives.keys())activeDrives.set(record,0);
     dragStart=drivePositions();
     updatePoses();
-    drag=beginPointDrag?.(path,position,options.screenSpace?options.normal:undefined)??null;
-    if(!drag&&dragMode==='point'&&options.screenSpace&&options.normal)drag=beginCoupledPointDrag(path,record,position,options.normal);
-    if(drag)return true;
+    if(beginPointDrag&&!options.jointOnly&&options.jointPath===undefined){
+     const normal=options.screenSpace?options.normal:undefined;
+     drag=constrainedDrag(path,position,normal)??beginPointDrag(path,position,normal);
+     if(drag)return true;
+    }
     const parent=record.parent?rigid(body(record.parent).link):identity;
     const origin=parent.clone().multiply(frame(record.data,record.sign<0?1:0)),p=new Vector3(),q=new Quaternion();origin.decompose(p,q,new Vector3());
     const hinge=axis(record.data.axis).applyQuaternion(q),normal=options.normal?new Vector3().copy(options.normal):null;
