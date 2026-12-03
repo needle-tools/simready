@@ -20,7 +20,7 @@ test('accepts the nearest bound instance, projects in root space, and releases g
     instances.setMatrixAt(1,new Matrix4());
     blocker.position.z=1;
     root.add(instances,blocker);
-    const events=[], positions=[];
+    const events=[], positions=[], directions=[];
     let activeController;
     const controller={bodyForObject(object,index){return object===instances && index===1 ? {data:{path:'/Tip'}} : null;},
         beginDrag(path,p,{normal,screenSpace}){
@@ -28,7 +28,7 @@ test('accepts the nearest bound instance, projects in root space, and releases g
             assert.ok(normal.distanceTo(new Vector3(0,0,-1))<1e-6);
             events.push(path);positions.push(p.clone());return true;
         },
-        moveDrag(p){positions.push(p.clone());}, endDrag(){events.push('end');}};
+        moveDrag(p,direction){positions.push(p.clone());directions.push(direction.clone());}, endDrag(){events.push('end');}};
     activeController=controller;
     const binding=bindPointerDrag({element:canvas,camera,controller:()=>activeController,root,
         onDraggingChange:value=>events.push(value)});
@@ -46,6 +46,8 @@ test('accepts the nearest bound instance, projects in root space, and releases g
     assert.equal(fire(doc,'pointermove',2,240),false);
     assert.equal(fire(doc,'pointermove',1,240),true);
     assert.ok(positions[1].x>0 && Math.abs(positions[1].z-.5)<1e-6);
+    const localEye = root.worldToLocal(camera.position.clone());
+    assert.ok(directions[0].distanceTo(positions[1].clone().sub(localEye).normalize())<1e-6);
     fire(doc,'pointercancel');assert.equal(canvas.style.cursor,'crosshair');
     assert.equal(binding.dragging,false);assert.equal(captured,null);
     fire(canvas,'pointerdown');activeController=null;fire(doc,'pointermove'); // replaced controller

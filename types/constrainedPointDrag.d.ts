@@ -14,7 +14,7 @@ export function beginConstrainedPointDrag({ link, point, normal, coordinates, cl
     update: () => void;
     feasible: () => boolean;
     sync: () => void;
-}): (/** @type {import('three').Vector3Like} */ position: import("three").Vector3Like) => boolean;
+}): (position: import("three").Vector3Like, rayDirection?: import("three").Vector3Like) => boolean;
 export type JointRecord = import("./kinematics.js").JointRecord;
 export type Coordinate = {
     record: JointRecord;

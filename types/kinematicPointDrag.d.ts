@@ -20,7 +20,7 @@ export function chainTo(parents: Map<string, JointRecord>, path: string): import
  * @param {Map<string,import('./kinematics.js').BodyRecord>} bodies
  * @param {Map<string,JointRecord>} parents
  * @param {number} scale Metres per authored unit. @param {()=>void} sync @param {DragDynamics} [dynamics] */
-export function pointDragFactory(core: import("./kinematics-types.js").KinematicsModule, bodies: Map<string, import("./kinematics.js").BodyRecord>, parents: Map<string, JointRecord>, scale: number, sync: () => void, dynamics?: DragDynamics): (path: string, point: import("three").Vector3Like, normal?: import("three").Vector3Like) => ((position: import("three").Vector3Like) => boolean | undefined) | null;
+export function pointDragFactory(core: import("./kinematics-types.js").KinematicsModule, bodies: Map<string, import("./kinematics.js").BodyRecord>, parents: Map<string, JointRecord>, scale: number, sync: () => void, dynamics?: DragDynamics): (path: string, point: import("three").Vector3Like, normal?: import("three").Vector3Like) => ((position: import("three").Vector3Like, rayDirection?: import("three").Vector3Like) => boolean | undefined) | null;
 export type JointRecord = import("./kinematics.js").JointRecord;
 export type Frame = import("./kinematics-types.js").Frame;
 export type DragDynamics = {

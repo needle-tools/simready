@@ -73,7 +73,7 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
  function body(path){const record=bodies.get(path);if(!record)throw new Error('Unavailable mechanism body: '+path);return record;}
  /** @param {{path:string,type?:string}} data @param {string} reason */
  const warn=(data,reason)=>unsupported.push({path:data.path,type:data.type,reason});
- /** @type {{record:JointRecord,point:Vector3,pivot:Vector3,axis:Vector3,initial:number,angle:number,rotation:Quaternion|null,frameRotation:Quaternion,roll:{across:Vector3,radius:number,sign:number}|null}|((point:import('three').Vector3Like)=>void)|null} */
+ /** @type {{record:JointRecord,point:Vector3,pivot:Vector3,axis:Vector3,initial:number,angle:number,rotation:Quaternion|null,frameRotation:Quaternion,roll:{across:Vector3,radius:number,sign:number}|null}|((point:import('three').Vector3Like,rayDirection?:import('three').Vector3Like)=>boolean|void)|null} */
  let drag=null;
  /** @type {VisualBinding|undefined} */
  let visuals;
@@ -451,10 +451,12 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
     }
     drag={record,point:new Vector3().copy(position),pivot:p,axis:hinge,initial:value(record),angle:0,rotation:record.rotationDofs.length?rotationValue(record,false):null,frameRotation:q,roll};return true;
    },
-   /** @param {import('three').Vector3Like} position @returns {boolean | void} Point solves report whether the pose advanced. */
-   moveDrag(position){
+   /** @param {import('three').Vector3Like} position
+    * @param {import('three').Vector3Like} [rayDirection] Current pointer ray in mechanism coordinates for screen point IK.
+    * @returns {boolean | void} Point solves report whether the pose advanced. */
+   moveDrag(position,rayDirection){
     if(!drag)return;
-    if(typeof drag==='function')return drag(position);
+    if(typeof drag==='function')return drag(position,rayDirection);
     const{record,axis,pivot,point,initial}=drag;let delta;
     if(drag.rotation){const a=point.clone().sub(pivot),b=new Vector3().copy(position).sub(pivot);if(a.lengthSq()<1e-12||b.lengthSq()<1e-12)return;
      const q=new Quaternion().setFromUnitVectors(a.normalize(),b.normalize()),f=drag.frameRotation;

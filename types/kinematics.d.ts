@@ -39,8 +39,10 @@ export function createMechanism({ snapshot, bindVisuals, loadKinematics, dragMod
      * @param {string} path @param {import('three').Vector3Like} position
      * @param {MechanismDragOptions} [options] */
     beginDrag(path: string, position: import("three").Vector3Like, options?: MechanismDragOptions): boolean;
-    /** @param {import('three').Vector3Like} position @returns {boolean | void} Point solves report whether the pose advanced. */
-    moveDrag(position: import("three").Vector3Like): boolean | void;
+    /** @param {import('three').Vector3Like} position
+     * @param {import('three').Vector3Like} [rayDirection] Current pointer ray in mechanism coordinates for screen point IK.
+     * @returns {boolean | void} Point solves report whether the pose advanced. */
+    moveDrag(position: import("three").Vector3Like, rayDirection?: import("three").Vector3Like): boolean | void;
     endDrag(): void;
     reset(): void;
     dispose(): void;

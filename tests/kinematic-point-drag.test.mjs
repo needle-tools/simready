@@ -105,6 +105,36 @@ for(const [scale,reversed] of [[1,false],[.001,true]]) {
     });
 }
 
+for (const coupled of [false, true]) {
+    test(`perspective point drag keeps a tool on the pointer ray as depth changes (coupled ${coupled})`, async () => {
+        const snapshot = table();
+        snapshot.joints[1].axis = 'Z';
+        if (coupled) snapshot.joints[1].mimic = {joint:'/X', multiplier:1.2, offset:0};
+        const mechanism = await createMechanism({snapshot, dragMode:'point'});
+        try {
+            mechanism.play();
+            const tool = mechanism.bodies.get('/Tip').body;
+            const start = tool.translation().clone();
+            const cameraPosition = new Vector3(1,-2,4);
+            const normal = new Vector3(0,.5,-1).normalize();
+            const ray = new Vector3();
+            const planeDistance = normal.dot(start.clone().sub(cameraPosition));
+            assert.ok(mechanism.beginDrag('/Tip', start, {normal, screenSpace:true}));
+            const travel = new Vector3(.35,0,.42);
+            for (let step = 1; step <= 40; step++) {
+                const goal = start.clone().addScaledVector(travel, step/40);
+                ray.copy(goal).sub(cameraPosition);
+                const pointer = cameraPosition.clone().addScaledVector(ray, planeDistance / normal.dot(ray));
+                mechanism.moveDrag(pointer, ray);
+                assert.ok(tool.translation().distanceTo(goal) < .002, 'tool follows the ray at its new depth');
+            }
+            close(mechanism.getJointValue('/X'), travel.x);
+            close(mechanism.getJointValue('/Y'), travel.z);
+            mechanism.endDrag();
+        } finally { mechanism.dispose(); }
+    });
+}
+
 function robotArm() {
     const lengths = [.4, .4, .1], masses = [2, 1, .05];
     const bodies = [body('/Base'), body('/Elbow', [.4, 0, 0]), body('/Wrist', [.8, 0, 0])];

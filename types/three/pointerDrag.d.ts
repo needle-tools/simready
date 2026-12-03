@@ -2,7 +2,7 @@
 /** @typedef {import('three').Camera} Camera */
 /** @typedef {import('../kinematics.js').MechanismDragOptions} DragOptions */
 /** @typedef {{path:string,point:Vector3,jointPath?:string,jointOnly?:boolean}} DragHit */
-/** @typedef {{beginDrag(path:string, point:Vector3, options?:DragOptions):boolean, moveDrag(point:Vector3):boolean|void, endDrag():void,
+/** @typedef {{beginDrag(path:string, point:Vector3, options?:DragOptions):boolean, moveDrag(point:Vector3, rayDirection?:Vector3):boolean|void, endDrag():void,
  * canDrag?:(path:string,options?:Pick<DragOptions,'jointPath'>)=>boolean,
  * bodyForObject?:(object:Object3D,instanceIndex?:number)=>{data:{path:string}}|null|undefined}} PointerDragController */
 /** @param {Object3D|null|undefined} scene @param {Raycaster} ray @param {PointerDragController} target @returns {DragHit|null} */
@@ -51,7 +51,7 @@ export type DragHit = {
 };
 export type PointerDragController = {
     beginDrag(path: string, point: Vector3, options?: DragOptions): boolean;
-    moveDrag(point: Vector3): boolean | void;
+    moveDrag(point: Vector3, rayDirection?: Vector3): boolean | void;
     endDrag(): void;
     canDrag?: (path: string, options?: Pick<DragOptions, "jointPath">) => boolean;
     bodyForObject?: (object: Object3D, instanceIndex?: number) => {

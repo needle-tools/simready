@@ -1,12 +1,12 @@
 // @ts-check
-import {Plane, Raycaster, Vector2, Vector3} from 'three';
+import {Matrix4, Plane, Raycaster, Vector2, Vector3} from 'three';
 import {rigidSkinHitJoint, updatePickRoots} from './skinPicking.js';
 
 /** @typedef {import('three').Object3D} Object3D */
 /** @typedef {import('three').Camera} Camera */
 /** @typedef {import('../kinematics.js').MechanismDragOptions} DragOptions */
 /** @typedef {{path:string,point:Vector3,jointPath?:string,jointOnly?:boolean}} DragHit */
-/** @typedef {{beginDrag(path:string, point:Vector3, options?:DragOptions):boolean, moveDrag(point:Vector3):boolean|void, endDrag():void,
+/** @typedef {{beginDrag(path:string, point:Vector3, options?:DragOptions):boolean, moveDrag(point:Vector3, rayDirection?:Vector3):boolean|void, endDrag():void,
  * canDrag?:(path:string,options?:Pick<DragOptions,'jointPath'>)=>boolean,
  * bodyForObject?:(object:Object3D,instanceIndex?:number)=>{data:{path:string}}|null|undefined}} PointerDragController */
 
@@ -47,6 +47,7 @@ export function pickDragBody(scene, ray, target) {
  */
 export function bindPointerDrag({element, camera, controller, root, pick, onDraggingChange, onHoverChange, onMove}) {
     const ray = new Raycaster(), ndc = new Vector2(), plane = new Plane(), point = new Vector3();
+    const worldToRoot = new Matrix4(), rayDirection = new Vector3();
     const doc = element.ownerDocument, win = doc.defaultView;
     const capture = {capture: true};
     const getController = () => typeof controller === 'function' ? controller() : controller;
@@ -188,8 +189,14 @@ export function bindPointerDrag({element, camera, controller, root, pick, onDrag
         if (getController() !== drag.controller || getRoot() !== drag.root) { cancel(); return; }
         consume(event);
         if (!setRay(event) || !ray.ray.intersectPlane(plane, point)) return;
-        if (drag.root) drag.root.worldToLocal(point);
-        drag.controller.moveDrag(point);
+        rayDirection.copy(ray.ray.direction);
+        if (drag.root) {
+            drag.root.updateWorldMatrix(true, false);
+            worldToRoot.copy(drag.root.matrixWorld).invert();
+            point.applyMatrix4(worldToRoot);
+            rayDirection.transformDirection(worldToRoot);
+        }
+        drag.controller.moveDrag(point, rayDirection);
         onMove?.();
     }
 

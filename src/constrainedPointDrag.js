@@ -38,7 +38,7 @@ function leastSquares(columns, error, damping) {
 export function beginConstrainedPointDrag({link, point, normal, coordinates, closures, scale, update, feasible, sync}) {
     const matrix = new Matrix4(), contact = new Vector3(), target = new Vector3();
     const grab = new Vector3().copy(point).applyMatrix4(matrix.fromArray(link.matrixWorld).invert());
-    const depth = normal && new Vector3().copy(normal).normalize();
+    const depth = normal && new Vector3();
     const translation = new Float64Array(3), rotation = new Float64Array(3);
     const n = coordinates.length, count = 3 + closures.length * 6;
     const values = () => Float64Array.from(coordinates, ({record, dof, unit}) => record.joint.getDoFValue(dof) * unit);
@@ -67,9 +67,11 @@ export function beginConstrainedPointDrag({link, point, normal, coordinates, clo
     const cost = (/** @type {Float64Array} */ residual) => residual.reduce((sum, value) => sum + value * value, 0);
     const contactCost = (/** @type {Float64Array} */ r) => r[0] ** 2 + r[1] ** 2 + r[2] ** 2;
 
-    return function move(/** @type {import('three').Vector3Like} */ position) {
+    /** @param {import('three').Vector3Like} position @param {import('three').Vector3Like} [rayDirection] */
+    return function move(position, rayDirection) {
         if (![position.x, position.y, position.z].every(Number.isFinite)) return false;
         target.copy(position);
+        if (depth && normal) depth.copy(rayDirection ?? normal).normalize();
         const previous = values();
         const lower = Float64Array.from(coordinates, ({record, dof, unit}, i) => Math.max(record.joint.minDoFLimit[dof] * unit, previous[i] - .1));
         const upper = Float64Array.from(coordinates, ({record, dof, unit}, i) => Math.min(record.joint.maxDoFLimit[dof] * unit, previous[i] + .1));

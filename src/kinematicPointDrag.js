@@ -82,14 +82,20 @@ export function pointDragFactory(core, bodies, parents, scale, sync, dynamics) {
         const screenSpace = !!depth && Number.isFinite(depth.lengthSq()) && depth.lengthSq() > 1e-12;
         // A 2D pointer controls the coordinates in the drag plane. Leave
         // depth free so joints can follow their arcs toward or away from it.
-        const toSolver = screenSpace && depth
-            ? new Quaternion().setFromUnitVectors(depth.normalize(), new Vector3(0, 0, 1))
-            : new Quaternion();
+        const z = new Vector3(0, 0, 1);
+        const viewDirection = screenSpace && depth ? depth.normalize() : z;
+        const solverDirection = viewDirection.clone(), direction = new Vector3();
+        const toSolver = new Quaternion().setFromUnitVectors(viewDirection, z);
         const root = new Link(), base = bodies.get(chain[0].parent);
-        const p = (base?.position.clone() ?? new Vector3()).applyQuaternion(toSolver).multiplyScalar(scale);
-        const q = base ? toSolver.clone().multiply(base.rotation) : toSolver;
-        root.setPosition(p.x, p.y, p.z);
-        root.setQuaternion(q.x, q.y, q.z, q.w);
+        const basePosition = base?.position.clone() ?? new Vector3(), baseRotation = base?.rotation.clone() ?? new Quaternion();
+        const p = new Vector3(), q = new Quaternion();
+        function setSolverFrame() {
+            p.copy(basePosition).applyQuaternion(toSolver).multiplyScalar(scale);
+            q.copy(toSolver).multiply(baseRotation);
+            root.setPosition(p.x, p.y, p.z);
+            root.setQuaternion(q.x, q.y, q.z, q.w);
+        }
+        setSolverFrame();
         let parent = root;
         /** @type {{edge:JointRecord, live:JointRecord['joint'], joint:JointRecord['joint'],
          * dof:number, factor:number, axis:Vector3, min:number, max:number, initial:number}[]} */
@@ -178,7 +184,7 @@ export function pointDragFactory(core, bodies, parents, scale, sync, dynamics) {
         solver.translationConvergeThreshold = Math.min(0.00025, maxPull / 10);
         const contact = new Vector3(), target = new Vector3(), pointer = new Vector3(), matrix = new Matrix4();
         const previous = new Float64Array(drives.length);
-        const direction = new Vector3(), pivot = new Vector3(), contactRadius = new Vector3(), targetRadius = new Vector3();
+        const pivot = new Vector3(), contactRadius = new Vector3(), targetRadius = new Vector3();
         const arm = new Vector3(), candidate = new Vector3(), cross = new Vector3();
 
         function getContact() {
@@ -272,9 +278,19 @@ export function pointDragFactory(core, bodies, parents, scale, sync, dynamics) {
             }
         }
 
-        /** @param {import('three').Vector3Like} position */
-        const move = function move(position) {
+        /** @param {import('three').Vector3Like} position @param {import('three').Vector3Like} [rayDirection] */
+        const move = function move(position, rayDirection) {
             if (!Number.isFinite(position.x) || !Number.isFinite(position.y) || !Number.isFinite(position.z)) return;
+            if (screenSpace) {
+                // Goal axes are expressed in solver coordinates. Align their
+                // free axis with the current perspective ray before solving.
+                direction.copy(rayDirection ?? viewDirection).normalize();
+                if (!direction.equals(solverDirection)) {
+                    solverDirection.copy(direction);
+                    toSolver.setFromUnitVectors(solverDirection, z);
+                    setSolverFrame();
+                }
+            }
             const start = getContact();
             pointer.copy(position).applyQuaternion(toSolver).multiplyScalar(scale);
             if (screenSpace) pointer.z = start.z;
