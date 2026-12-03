@@ -298,10 +298,14 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
   function setRawRotation(record,q){const e=new Euler().setFromQuaternion(q,'ZYX');for(const [i,dof]of record.rotationDofs.entries())record.joint.setDoFValue(dof,[e.x,e.y,e.z][i]);}
   /** @param {JointRecord} record @param {boolean} [canonical] */
   function rotationValue(record,canonical=true){const e=record.rotationDofs.map(dof=>record.joint.getDoFValue(dof)),q=new Quaternion().setFromEuler(new Euler(e[0],e[1],e[2],'ZYX'));return canonical&&record.sign<0?q.invert():q;}
+  /** @param {JointRecord} record @param {Quaternion} next */
+  function setCanonicalRotation(record,next){
+   setRawRotation(record,record.sign<0?next.clone().invert():next);
+  }
   function saveCoordinates(){return [...joints.values()].flatMap(record=>(record.rotationDofs.length?record.rotationDofs:record.dof===null?[]:[record.dof]).map(dof=>({record,dof,value:record.joint.getDoFValue(dof)})));}
   /** @param {JointRecord} record @param {Quaternion} next */
   function setRotation(record,next){
-   if(!valid||disposed)return false;const before=saveCoordinates(),bounded=limitRotation(record.data,next);if(record.sign<0)bounded.invert();setRawRotation(record,bounded);
+   if(!valid||disposed)return false;const before=saveCoordinates();setCanonicalRotation(record,limitRotation(record.data,next));
    if(solver){
     const limits=record.rotationDofs.map(dof=>({dof,min:record.joint.minDoFLimit[dof],max:record.joint.maxDoFLimit[dof],target:record.joint.getDoFValue(dof)}));
     for(const l of limits){record.joint.setMinLimit(l.dof,l.target);record.joint.setMaxLimit(l.dof,l.target);}solver.solve();mimic();
@@ -366,14 +370,24 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
      expanded=true;
     }
    }
-   if(!loops.size&&!chain.some(record=>record.data.mimic)&&![...drivers].some(record=>mimicDrivers.has(record)))return null;
+   const spherical=[...drivers].filter(record=>record.rotationDofs.length);
+   const mixedRotation=spherical.length>0&&[...drivers].filter(isMovable).length>1;
+   if(!mixedRotation&&!loops.size&&!chain.some(record=>record.data.mimic)&&![...drivers].some(record=>mimicDrivers.has(record)))return null;
+   const limitedSpherical=spherical.filter(record=>record.data.limit?.enabled);
    const coordinates=[...drivers].flatMap(record=>{
     const dofs=record.rotationDofs.length?record.rotationDofs:record.dof!==null&&record.lower<record.upper?[record.dof]:[];
     return dofs.map(dof=>({record,dof,unit:record.angular?1:scale}));
    });
    if(!coordinates.length)return null;
    return beginConstrainedPointDrag({link:body(path).link,point,normal,coordinates,closures:[...loops],scale,
-    update(){mimic();world.updateMatrixWorld(true);},feasible:closeEnough,sync});
+    update(){
+     // Sample and compare contacts at poses inside each ball joint's swing cone.
+     for(const record of limitedSpherical){
+      const current=rotationValue(record),bounded=limitRotation(record.data,current);
+      if(bounded.angleTo(current)>1e-7)setCanonicalRotation(record,bounded);
+     }
+     mimic();world.updateMatrixWorld(true);
+    },feasible:closeEnough,sync});
   }
   return {
    mode:/** @type {const} */('interaction'),bodies,joints,unsupported,adaptations,roots,metersPerUnit:scale,

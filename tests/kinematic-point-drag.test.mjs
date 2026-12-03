@@ -437,7 +437,7 @@ test('a closed assembly follows the point in two axes while keeping its guide an
     }finally{m.dispose();}
 });
 
-test('a spherical tool on a serial slide keeps its authored swing limit in point mode',async()=>{
+test('directly dragging a spherical tool clamps its swing without moving the slides',async()=>{
     const snapshot=table();
     const ball=snapshot.joints[2];
     ball.type='spherical';
@@ -445,7 +445,7 @@ test('a spherical tool on a serial slide keeps its authored swing limit in point
     const m=await createMechanism({snapshot,dragMode:'point'});
     try {
         m.play();
-        assert.equal(m.beginDrag('/Tip',new Vector3(2.5,0,1)),true);
+        assert.equal(m.beginDrag('/Tip',new Vector3(2.5,0,1),{jointOnly:true}),true);
         m.moveDrag(new Vector3(2,.5,1));
         const body=m.bodies.get('/Tip');
         const direction=new Vector3(1,0,0).applyQuaternion(body.rotation);
@@ -453,4 +453,27 @@ test('a spherical tool on a serial slide keeps its authored swing limit in point
         close(m.getJointValue('/X'),0);close(m.getJointValue('/Y'),0);
         assert.ok(m.adaptations.some(a=>a.target==='circular cone limit'));
     }finally{m.dispose();}
+});
+
+test('point IK uses the slides and a reversed spherical joint together', async () => {
+    const snapshot = table();
+    const ball = joint('/Swivel', 'spherical', '/Tip', '/Slide', zero, [0, 0, 1]);
+    ball.limit = {enabled: true, lower: 20, upper: 20};
+    snapshot.joints[2] = ball;
+    const mechanism = await createMechanism({snapshot, dragMode: 'point'});
+    try {
+        mechanism.play();
+        const offset = new Vector3(.5, 0, 0), start = new Vector3(2.5, 0, 1);
+        const target = new Vector3(2.8, .64, 1);
+        assert.ok(mechanism.beginDrag('/Tip', start, {normal: new Vector3(0, 0, 1), screenSpace: true}));
+        sweep(mechanism, start, target);
+        const tool = mechanism.bodies.get('/Tip');
+        const direction = offset.clone().applyQuaternion(tool.rotation);
+        const contact = direction.clone().add(tool.position);
+        close(contact.x, target.x);
+        close(contact.y, target.y);
+        assert.ok(mechanism.getJointValue('/X') > .3);
+        close(mechanism.getJointValue('/Y'), .5);
+        assert.ok(direction.angleTo(offset) <= 20 * Math.PI / 180 + 1e-5);
+    } finally { mechanism.dispose(); }
 });
