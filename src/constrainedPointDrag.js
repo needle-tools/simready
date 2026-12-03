@@ -65,6 +65,7 @@ export function beginConstrainedPointDrag({link, point, normal, coordinates, clo
         return result;
     }
     const cost = (/** @type {Float64Array} */ residual) => residual.reduce((sum, value) => sum + value * value, 0);
+    const contactCost = (/** @type {Float64Array} */ r) => r[0] ** 2 + r[1] ** 2 + r[2] ** 2;
 
     return function move(/** @type {import('three').Vector3Like} */ position) {
         if (![position.x, position.y, position.z].every(Number.isFinite)) return false;
@@ -72,9 +73,23 @@ export function beginConstrainedPointDrag({link, point, normal, coordinates, clo
         const previous = values();
         const lower = Float64Array.from(coordinates, ({record, dof, unit}, i) => Math.max(record.joint.minDoFLimit[dof] * unit, previous[i] - .1));
         const upper = Float64Array.from(coordinates, ({record, dof, unit}, i) => Math.min(record.joint.maxDoFLimit[dof] * unit, previous[i] + .1));
+        /** @param {Float64Array} q */
+        function projectClosure(q) {
+            residual(q, true);
+            for (let i = 0; i < 4 && !feasible(); i++) {
+                const projected = improve(q, true);
+                if (projected === q) return null;
+                q = projected;
+                residual(q, true);
+            }
+            return feasible() ? q : null;
+        }
         /** @param {Float64Array} q @param {boolean} closureOnly */
         function improve(q, closureOnly) {
-            const current = residual(q, closureOnly), before = cost(current);
+            const current = residual(q, closureOnly);
+            const closeTrial = !closureOnly && closures.length > 0;
+            const measure = closeTrial ? contactCost : cost;
+            const before = measure(current);
             if (before < 1e-14) return q;
             const columns = [];
             for (let i = 0; i < n; i++) {
@@ -102,8 +117,11 @@ export function beginConstrainedPointDrag({link, point, normal, coordinates, clo
                 step = leastSquares(columns, error, closureOnly ? .001 : .025);
             }
             for (let weight = 1; weight >= 1 / 32; weight *= .5) {
-                const candidate = q.map((value, i) => Math.max(lower[i], Math.min(upper[i], value + step[i] * weight)));
-                if (cost(residual(candidate, closureOnly)) < before - 1e-14) return candidate;
+                const trial = q.map((value, i) => Math.max(lower[i], Math.min(upper[i], value + step[i] * weight)));
+                // Compare actual contact motion on the closed linkage. An open trial can
+                // appear closer to the pointer while every pose along that step is worse.
+                const candidate = closeTrial ? projectClosure(trial) : trial;
+                if (candidate && measure(residual(candidate, closureOnly)) < before - 1e-14) return candidate;
             }
             return q;
         }
@@ -115,14 +133,7 @@ export function beginConstrainedPointDrag({link, point, normal, coordinates, clo
             if (improved === next) break;
             next = improved;
         }
-        let result = residual(next);
-        for (let i = 0; i < 4 && closures.length && !feasible(); i++) {
-            const improved = improve(next, true);
-            if (improved === next) break;
-            next = improved;
-            result = residual(next);
-        }
-        const contactCost = (/** @type {Float64Array} */ r) => r[0] ** 2 + r[1] ** 2 + r[2] ** 2;
+        const result = residual(next);
         if (next === previous || !feasible() || !(contactCost(result) < contactCost(start) - 1e-14)) {
             residual(previous);
             return false;
