@@ -37,9 +37,9 @@ test('a hinge seen edge-on rolls with the pointer instead of flipping where its 
 });
 
 test('without a drag plane, or seen face-on, a hinge still follows the pointer around its axis',async()=>{
-    const legacy=await sweep();
+    const planeless=await sweep();
     // Projected onto the hinge's own plane the path stays clear of the axis and turns about it.
-    assert.ok(Math.abs(legacy.total)>5);
+    assert.ok(Math.abs(planeless.total)>5);
     const above=await sweep(new Vector3(0,-1,0));
-    assert.ok(Math.abs(above.total-legacy.total)<1e-6,'face-on matches the original mapping');
+    assert.ok(Math.abs(above.total-planeless.total)<1e-6,'face-on matches the planeless mapping');
 });

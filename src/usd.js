@@ -58,8 +58,7 @@ export function encodeUsdJointMetadata(joint, resolvePath = path => path) {
 }
 
 /** Decode the same typed values and relationship targets returned by USD APIs.
- * An absent relationship means no coupling. Legacy simready:coupled* metadata
- * uses the same coefficient convention and remains readable.
+ * An absent relationship means no coupling.
  * @param {Record<string,unknown>} attributes
  * @param {Record<string,string[]>} relationships
  * @returns {Mimic|undefined}
@@ -67,12 +66,11 @@ export function encodeUsdJointMetadata(joint, resolvePath = path => path) {
 export function decodeUsdJointMetadata(attributes, relationships) {
     const official=Object.keys(relationships).filter(name=>/^physxMimicJoint:(rotX|rotY|rotZ):referenceJoint$/.test(name)&&relationships[name]?.length);
     if(official.length>1)throw new TypeError('Multiple USD mimic axes cannot represent a single-DOF coupling.');
-    const name=official[0]??['simready:mimicOf','simready:coupledOf'].find(name=>relationships[name]?.length);
+    const name=official[0];
     if (!name) return undefined;
     if (relationships[name].length!==1) throw new TypeError('SimReady mimic requires exactly one reference joint.');
-    const native=name.startsWith('physxMimicJoint:');
-    const prefix=native?name.slice(0,-'referenceJoint'.length):name.slice(0,-2);
-    const gearing=attributes[prefix+(native?'gearing':'Gearing')]??1,offset=attributes[prefix+(native?'offset':'Offset')]??0;
+    const prefix=name.slice(0,-'referenceJoint'.length);
+    const gearing=attributes[prefix+'gearing']??1,offset=attributes[prefix+'offset']??0;
     if(typeof gearing!=='number'||typeof offset!=='number')throw new TypeError('SimReady mimic coefficients must be numbers.');
     const mimic={joint:relationships[name][0],multiplier:-gearing,offset:-offset};
     validateMimic(mimic);

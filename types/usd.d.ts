@@ -13,8 +13,7 @@ export function encodeUsdJointMetadata(joint: Pick<import("./index.js").PhysicsJ
     };
 }, resolvePath?: (path: string) => string): UsdJointMetadata;
 /** Decode the same typed values and relationship targets returned by USD APIs.
- * An absent relationship means no coupling. Legacy simready:coupled* metadata
- * uses the same coefficient convention and remains readable.
+ * An absent relationship means no coupling.
  * @param {Record<string,unknown>} attributes
  * @param {Record<string,string[]>} relationships
  * @returns {Mimic|undefined}

@@ -13,14 +13,17 @@ test('USD metadata remaps identities and preserves signed and mixed-unit couplin
         assert.deepEqual(metadata.relationships,[{name:'physxMimicJoint:rotX:referenceJoint',targets:['/Asset/Input']}]);
     }
 });
-test('USD metadata preserves legacy defaults and rejects malformed coupling data',()=>{
+test('USD metadata defaults coefficients and rejects malformed coupling data',()=>{
     assert.deepEqual(encodeUsdJointMetadata({}),{apiSchemas:[],attributes:[],relationships:[]});
     assert.equal(decodeUsdJointMetadata({},{}),undefined);
-    assert.deepEqual(decodeUsdJointMetadata({},{'simready:coupledOf':['/Input']}),{joint:'/Input',multiplier:-1,offset:-0});
-    assert.throws(()=>decodeUsdJointMetadata({},{'simready:mimicOf':['/A','/B']}),/exactly one/);
+    const reference='physxMimicJoint:rotX:referenceJoint';
+    assert.deepEqual(decodeUsdJointMetadata({},{[reference]:['/Input']}),{joint:'/Input',multiplier:-1,offset:-0});
+    assert.equal(decodeUsdJointMetadata({},{'simready:mimicOf':['/Input']}),undefined,'only PhysX mimic relationships couple joints');
+    assert.throws(()=>decodeUsdJointMetadata({},{[reference]:['/A','/B']}),/exactly one/);
+    assert.throws(()=>decodeUsdJointMetadata({},{[reference]:['/A'],'physxMimicJoint:rotY:referenceJoint':['/B']}),/Multiple USD mimic axes/);
     for(const multiplier of [Infinity,NaN,'2'])assert.throws(()=>encodeUsdJointMetadata({mimic:{joint:'/Input',multiplier,offset:0}}),/finite/);
     assert.throws(()=>encodeUsdJointMetadata({mimic:{joint:'/Input',multiplier:1,offset:0}},()=>undefined),/absolute/);
-    assert.throws(()=>decodeUsdJointMetadata({'simready:mimicGearing':'2'},{'simready:mimicOf':['/Input']}),/numbers/);
+    assert.throws(()=>decodeUsdJointMetadata({'physxMimicJoint:rotX:gearing':'2'},{[reference]:['/Input']}),/numbers/);
 });
 test('decoded USD metadata drives a gear and rack through the ordinary mechanism runtime',async()=>{
     const rotation=[0,0,0,1];

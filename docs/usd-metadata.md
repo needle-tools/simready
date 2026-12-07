@@ -80,9 +80,8 @@ const mimic = decodeUsdJointMetadata(attributeValuesByName, relationshipTargetsB
 if (mimic) joint.mimic = mimic;
 ```
 
-The reader prefers official `rotX`/`rotY`/`rotZ` mimic fields and retains legacy
-`simready:mimic*` and `simready:coupled*` compatibility. Multiple mimic axes cannot
-be reduced to one scalar record and reject. A matching USD reader still supplies
+The reader takes the official `rotX`/`rotY`/`rotZ` mimic fields. Multiple mimic axes
+cannot be reduced to one scalar record and reject. A matching USD reader still supplies
 native bodies, frames, limits and geometry.
 
 Validate schema types and relationships with registered PhysX USD schemas. For
