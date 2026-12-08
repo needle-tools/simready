@@ -507,3 +507,23 @@ test('point IK uses the slides and a reversed spherical joint together', async (
         assert.ok(direction.angleTo(offset) <= 20 * Math.PI / 180 + 1e-5);
     } finally { mechanism.dispose(); }
 });
+
+test('a small hand geared down from its driver follows a quick drag around the dial', async () => {
+    // A watch: the hour hand turns at 1/12 of an unlimited time arbor, 10 mm long, in millimetres.
+    const time = joint('/Time', 'revolute', '', '/Arbor', zero, zero, 'Z');
+    const hand = joint('/HourHand', 'revolute', '', '/Hand', zero, zero, 'Z');
+    hand.mimic = {joint: '/Time', multiplier: -1 / 12, offset: 0};
+    const snapshot = {metersPerUnit: .001, kilogramsPerUnit: 1, upAxis: 'Y', scenes: [], materials: [], groups: [], shapes: [],
+        bodies: [body('/Arbor'), body('/Hand')], joints: [time, hand]};
+    const mechanism = await createMechanism({snapshot, dragMode: 'point'});
+    try {
+        mechanism.play();
+        const point = degrees => new Vector3(10 * Math.cos(degrees * Math.PI / 180), 10 * Math.sin(degrees * Math.PI / 180), 0);
+        assert.ok(mechanism.beginDrag('/Hand', point(0), {normal: new Vector3(0, 0, 1), screenSpace: true}));
+        // Eight pointer events of 15° each, as a quick mouse drag delivers them.
+        for (let step = 1; step <= 8; step++) mechanism.moveDrag(point(15 * step));
+        mechanism.endDrag();
+        close(mechanism.getJointValue('/HourHand'), 120, .5);
+        close(mechanism.getJointValue('/Time'), -1440, 6);
+    } finally { mechanism.dispose(); }
+});

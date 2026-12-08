@@ -1,19 +1,22 @@
 // @ts-check
-import {Matrix4, Vector3} from 'three';
+import {Matrix4, Quaternion, Vector3} from 'three';
 
 /** @typedef {import('./kinematics.js').JointRecord} JointRecord */
 /** @typedef {{record:JointRecord,dof:number,unit:number}} Coordinate */
 
-/** A damped least-squares step from the current residual and sampled columns.
+/** A damped least-squares step from the current residual and sampled columns. The damping
+ * scales with the largest column, so a small or geared-down part (a watch hand) is damped like
+ * a large direct one while the coordinates keep their relative weights.
  * @param {Float64Array[]} columns @param {Float64Array} error @param {number} damping */
 function leastSquares(columns, error, damping) {
     const n = columns.length;
+    const largest = Math.max(1e-12, ...columns.map(column => column.reduce((sum, value) => sum + value * value, 0)));
     const lower = columns.map(() => new Float64Array(n));
     const step = new Float64Array(n);
     for (let i = 0; i < n; i++) {
         const column = columns[i];
         for (let j = 0; j <= i; j++) {
-            let entry = i === j ? damping ** 2 : 0;
+            let entry = i === j ? damping ** 2 * largest : 0;
             for (let row = 0; row < error.length; row++) entry += column[row] * columns[j][row];
             for (let k = 0; k < j; k++) entry -= lower[i][k] * lower[j][k];
             lower[i][j] = i === j ? Math.sqrt(entry) : entry / lower[j][j];
@@ -64,6 +67,22 @@ export function beginConstrainedPointDrag({link, point, normal, coordinates, clo
         }
         return result;
     }
+    /** Rotation of the grabbed part per unit of each coordinate, measured on the linkage.
+     * @param {Float64Array} q */
+    function turnRates(q) {
+        const base = new Quaternion(), turned = new Quaternion(), position = new Vector3(), size = new Vector3();
+        residual(q, true);
+        matrix.fromArray(link.matrixWorld).decompose(position, base, size);
+        const rates = coordinates.map((_, i) => {
+            const probe = q.slice();
+            probe[i] += 1e-4;
+            residual(probe, true);
+            matrix.fromArray(link.matrixWorld).decompose(position, turned, size);
+            return turned.angleTo(base) / 1e-4;
+        });
+        residual(q, true);
+        return rates;
+    }
     const cost = (/** @type {Float64Array} */ residual) => residual.reduce((sum, value) => sum + value * value, 0);
     const contactCost = (/** @type {Float64Array} */ r) => r[0] ** 2 + r[1] ** 2 + r[2] ** 2;
 
@@ -72,9 +91,18 @@ export function beginConstrainedPointDrag({link, point, normal, coordinates, clo
         if (![position.x, position.y, position.z].every(Number.isFinite)) return false;
         target.copy(position);
         if (depth && normal) depth.copy(rayDirection ?? normal).normalize();
-        const previous = values();
-        const lower = Float64Array.from(coordinates, ({record, dof, unit}, i) => Math.max(record.joint.minDoFLimit[dof] * unit, previous[i] - .1));
-        const upper = Float64Array.from(coordinates, ({record, dof, unit}, i) => Math.min(record.joint.maxDoFLimit[dof] * unit, previous[i] + .1));
+        const previous = values(), reach = turnRates(previous);
+        // Each step turns the grabbed part by at most about 0.1 rad around the current iterate:
+        // a driver geared down to it (a watch's time arbor to its hour hand) may move further
+        // in its own coordinate.
+        const bound = (/** @type {number} */ i) => reach[i] > 1e-9 ? Math.max(.1, .1 / reach[i]) : .1;
+        const limits = coordinates.map(({record, dof, unit}) => [record.joint.minDoFLimit[dof] * unit, record.joint.maxDoFLimit[dof] * unit]);
+        let lower = new Float64Array(n), upper = new Float64Array(n);
+        /** @param {Float64Array} q */
+        const around = q => {
+            lower = Float64Array.from(q, (value, i) => Math.max(limits[i][0], value - bound(i)));
+            upper = Float64Array.from(q, (value, i) => Math.min(limits[i][1], value + bound(i)));
+        };
         /** @param {Float64Array} q */
         function projectClosure(q) {
             residual(q, true);
@@ -88,6 +116,7 @@ export function beginConstrainedPointDrag({link, point, normal, coordinates, clo
         }
         /** @param {Float64Array} q @param {boolean} closureOnly */
         function improve(q, closureOnly) {
+            if (!closureOnly) around(q);
             const current = residual(q, closureOnly);
             const closeTrial = !closureOnly && closures.length > 0;
             const measure = closeTrial ? contactCost : cost;
