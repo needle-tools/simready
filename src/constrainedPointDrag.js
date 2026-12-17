@@ -7,10 +7,12 @@ import {Matrix4, Quaternion, Vector3} from 'three';
 /** A damped least-squares step from the current residual and sampled columns. The damping
  * scales with the largest column, so a small or geared-down part (a watch hand) is damped like
  * a large direct one while the coordinates keep their relative weights.
- * @param {Float64Array[]} columns @param {Float64Array} error @param {number} damping */
-function leastSquares(columns, error, damping) {
+ * @param {Float64Array[]} columns @param {Float64Array} error @param {number} damping @param {boolean} relativeDamping */
+function leastSquares(columns, error, damping, relativeDamping) {
     const n = columns.length;
-    const largest = Math.max(1e-12, ...columns.map(column => column.reduce((sum, value) => sum + value * value, 0)));
+    const largest = relativeDamping
+        ? Math.max(1e-12, ...columns.map(column => column.reduce((sum, value) => sum + value * value, 0)))
+        : 1;
     const lower = columns.map(() => new Float64Array(n));
     const step = new Float64Array(n);
     for (let i = 0; i < n; i++) {
@@ -43,6 +45,7 @@ export function beginConstrainedPointDrag({link, point, normal, coordinates, clo
     const grab = new Vector3().copy(point).applyMatrix4(matrix.fromArray(link.matrixWorld).invert());
     const depth = normal && new Vector3();
     const translation = new Float64Array(3), rotation = new Float64Array(3);
+    const closed = closures.length > 0;
     const n = coordinates.length, count = 3 + closures.length * 6;
     const values = () => Float64Array.from(coordinates, ({record, dof, unit}) => record.joint.getDoFValue(dof) * unit);
     /** @param {Float64Array} q @param {boolean} [closureOnly] */
@@ -91,7 +94,7 @@ export function beginConstrainedPointDrag({link, point, normal, coordinates, clo
         if (![position.x, position.y, position.z].every(Number.isFinite)) return false;
         target.copy(position);
         if (depth && normal) depth.copy(rayDirection ?? normal).normalize();
-        const previous = values(), reach = turnRates(previous);
+        const previous = values(), reach = closed ? [] : turnRates(previous);
         // Each step turns the grabbed part by at most about 0.1 rad around the current iterate:
         // a driver geared down to it (a watch's time arbor to its hour hand) may move further
         // in its own coordinate.
@@ -116,9 +119,9 @@ export function beginConstrainedPointDrag({link, point, normal, coordinates, clo
         }
         /** @param {Float64Array} q @param {boolean} closureOnly */
         function improve(q, closureOnly) {
-            if (!closureOnly) around(q);
+            if (!closed) around(q);
             const current = residual(q, closureOnly);
-            const closeTrial = !closureOnly && closures.length > 0;
+            const closeTrial = !closureOnly && closed;
             const measure = closeTrial ? contactCost : cost;
             const before = measure(current);
             if (before < 1e-14) return q;
@@ -137,7 +140,7 @@ export function beginConstrainedPointDrag({link, point, normal, coordinates, clo
                 columns.push(b.map((value, row) => (value - a[row]) / (high - low)));
             }
             const error = current.map(value => -value);
-            let step = leastSquares(columns, error, closureOnly ? .001 : .025);
+            let step = leastSquares(columns, error, closureOnly ? .001 : .025, !closed);
             // Recompute without coordinates whose proposed direction hits a limit.
             // Clamping alone can make the joint-space step head uphill.
             for (let locked = 0; locked < n; locked++) {
@@ -145,7 +148,7 @@ export function beginConstrainedPointDrag({link, point, normal, coordinates, clo
                     (value < 0 && q[i] <= lower[i] + 1e-9) || (value > 0 && q[i] >= upper[i] - 1e-9));
                 if (blocked === -1) break;
                 columns[blocked].fill(0);
-                step = leastSquares(columns, error, closureOnly ? .001 : .025);
+                step = leastSquares(columns, error, closureOnly ? .001 : .025, !closed);
             }
             for (let weight = 1; weight >= 1 / 32; weight *= .5) {
                 const trial = q.map((value, i) => Math.max(lower[i], Math.min(upper[i], value + step[i] * weight)));
@@ -156,6 +159,9 @@ export function beginConstrainedPointDrag({link, point, normal, coordinates, clo
             }
             return q;
         }
+        // Keep closed linkages within a fixed neighborhood of the last feasible
+        // pose. Moving that window during projection can jump assembly branches.
+        if (closed) around(previous);
         const start = residual(previous);
         /** @type {Float64Array} */
         let next = previous;
