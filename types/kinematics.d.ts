@@ -2,7 +2,7 @@
  * Bounded USD joint manipulation. Authored position springs engage once a pose moves their joints.
  * @param {MechanismOptions} options
  */
-export function createMechanism({ snapshot, bindVisuals, loadKinematics, dragMode, framePolicy }: MechanismOptions): Promise<{
+export function createMechanism({ snapshot, bindVisuals, loadKinematics, dragMode, framePolicy, driveBehavior }: MechanismOptions): Promise<{
     mode: "interaction";
     bodies: Map<string, BodyRecord>;
     joints: Map<string, JointRecord>;
@@ -106,6 +106,7 @@ export type MechanismOptions = {
     dragMode?: "joint" | "point";
     loadKinematics?: () => Promise<unknown>;
     framePolicy?: "strict" | "preserve-rest";
+    driveBehavior?: "authored" | "hold-pose";
     bindVisuals?: (bodies: MechanismBodies, warn: (item: {
         path: string;
         type?: string;

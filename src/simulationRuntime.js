@@ -183,9 +183,16 @@ export function createSimulationRuntime({snapshot, mode, bodies, joints, backend
             // the pointer moves beyond its range. A damped spring lets the grab
             // yield while the authored joints stay rigid.
             const bodyMass = Math.max(body.mass(), 1e-6);
+            const attached = [...joints.values()].filter(joint => joint.body0 === path || joint.body1 === path);
+            const joint = attached.length === 1 ? attached[0] : undefined;
+            const other = joint?.body0 === path ? joint.body1 : joint?.body0;
+            // A slider against an immovable base has no angular degree of
+            // freedom. Off-centre grabs still move its full translational mass.
+            const translationOnly = joint?.type === 'prismatic' && (!other || bodies.get(other)?.body.isDynamic() === false);
             // Interaction mode uses posing mass properties rather than the
             // simulation's physical inertia, so retain its existing tuning.
-            const mass = mode === 'simulation' ? grabMass(bodyMass, data, local, snapshot.kilogramsPerUnit ?? 1) : bodyMass;
+            const mass = mode === 'simulation' && !translationOnly
+                ? grabMass(bodyMass, data, local, snapshot.kilogramsPerUnit ?? 1) : bodyMass;
             const linearDamping = body.linearDamping(), angularDamping = body.angularDamping();
             try {
                 // A distance spring damps motion along its axis. An off-centre

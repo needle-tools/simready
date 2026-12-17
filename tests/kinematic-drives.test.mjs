@@ -130,3 +130,25 @@ test('typed and dragged poses activate the same springs and leave untouched driv
         assert.equal(mechanism.getJointValue('/OtherHinge'),0);
     }finally{mechanism.dispose();}
 });
+
+test('pose targets hold typed and dragged angles without changing the authored drive', async () => {
+    const snapshot = lever({drive:{stiffness:1e6,damping:10,forceLimit:395}});
+    const mechanism = await createMechanism({snapshot,driveBehavior:'hold-pose'});
+    try {
+        mechanism.play();
+        assert.equal(mechanism.beginDrag('/Lever', new Vector3(.1,0,0)), true);
+        mechanism.moveDrag(new Vector3(.08,.06,0));
+        mechanism.endDrag();
+        const dragged = mechanism.getJointValue('/Hinge');
+        assert.ok(dragged > 30);
+        for (let frame=0; frame<120; frame++) assert.equal(mechanism.update(1/60), false);
+        assert.equal(mechanism.getJointValue('/Hinge'), dragged);
+
+        assert.equal(mechanism.setJointValue('/Hinge', -12), true);
+        assert.equal(mechanism.update(1), false);
+        assert.ok(Math.abs(mechanism.getJointValue('/Hinge')+12) < 1e-5);
+        assert.equal(snapshot.joints[0].drive.targetPosition, -20);
+        mechanism.reset();
+        assert.equal(mechanism.getJointValue('/Hinge'), 0);
+    } finally { mechanism.dispose(); }
+});

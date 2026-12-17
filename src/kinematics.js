@@ -16,7 +16,7 @@ isDynamic():boolean}} BodyPose */
  * parent:string,child:string,closure:boolean,lower:number,upper:number,initial:number,rotationDofs:number[],initialRotation:Quaternion|null}} JointRecord */
 /** @typedef {Awaited<ReturnType<typeof createMechanism>>} Mechanism */
 /** @typedef {{normal?:import('three').Vector3Like,screenSpace?:boolean,jointOnly?:boolean,jointPath?:string}} MechanismDragOptions */
-/** @typedef {{snapshot:PhysicsSnapshot,dragMode?:'joint'|'point',loadKinematics?:()=>Promise<unknown>,framePolicy?:'strict'|'preserve-rest',
+/** @typedef {{snapshot:PhysicsSnapshot,dragMode?:'joint'|'point',loadKinematics?:()=>Promise<unknown>,framePolicy?:'strict'|'preserve-rest',driveBehavior?:'authored'|'hold-pose',
  * bindVisuals?:(bodies:MechanismBodies,warn:(item:{path:string,type?:string},reason:string)=>void)=>VisualBinding|Promise<VisualBinding>}} MechanismOptions */
 
 import {chainTo,driveForceLimit,effectiveInertia,pointDragFactory} from './kinematicPointDrag.js';
@@ -47,8 +47,9 @@ const rigid=link=>new Matrix4().fromArray(link.matrixWorld);
  * Bounded USD joint manipulation. Authored position springs engage once a pose moves their joints.
  * @param {MechanismOptions} options
  */
-export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragMode='joint',framePolicy='preserve-rest'}){
+export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragMode='joint',framePolicy='preserve-rest',driveBehavior='authored'}){
  if(!['strict','preserve-rest'].includes(framePolicy))throw new TypeError('Invalid joint frame policy.');
+ if(!['authored','hold-pose'].includes(driveBehavior))throw new TypeError('Invalid drive behavior.');
  snapshot=Object.assign({bodies:[],shapes:[],joints:[],materials:[],groups:[],scenes:[]},snapshot);
  validateSnapshot(snapshot);
  snapshot={...snapshot,joints:[...(snapshot.joints||[])]};
@@ -239,12 +240,17 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
   const beginPointDrag=dragMode==='point'?pointDragFactory(core,bodies,parents,scale,sync,dynamics):null;
   const driveJoints=[...joints.values()].filter(record=>record.data.drive?.enabled&&record.data.drive.stiffness>0&&
    record.dof!==null&&!record.closure&&!record.data.mimic&&record.lower<record.upper);
+  /** Position targets captured by posing, in USD units. @type {Map<JointRecord,number>} */
+  const poseTargets=new Map();
   /** Velocity of each spring activated by a pose. @type {Map<JointRecord,number>} */
   const activeDrives=new Map();
   const drivePositions=()=>new Map(driveJoints.map(record=>[record,value(record)]));
   /** @param {Map<JointRecord,number>} before */
   function activateMovedDrives(before){
-   for(const [record,previous] of before)if(Math.abs(value(record)-previous)>1e-6){
+   for(const [record,previous] of before){
+    const position=value(record);
+    if(Math.abs(position-previous)<=1e-6)continue;
+    if(driveBehavior==='hold-pose')poseTargets.set(record,position);
     activeDrives.set(record,0);
    }
   }
@@ -257,7 +263,7 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
     const drive=/** @type {import('./index.js').PhysicsDrive} */(record.data.drive),inertia=effectiveInertia(record,bodies,parents,scale,dynamics);
     if(!(inertia>0))continue;
     // SI coordinates: radians for hinges, metres for sliders.
-    const unit=record.angular?Math.PI/180:scale,current=value(record)*unit,target=drive.targetPosition*unit;
+    const unit=record.angular?Math.PI/180:scale,current=value(record)*unit,target=(poseTargets.get(record)??drive.targetPosition)*unit;
     const gain=drive.acceleration?inertia:kilograms*(record.angular?180/Math.PI*scale**2:1);
     const child=body(record.child).data,bodyDamping=record.angular?child.angularDamping??.05:child.linearDamping??0;
     const stiffness=drive.stiffness*gain,damping=drive.damping*gain,limit=driveForceLimit(drive,record.angular,inertia,scale,kilograms);
@@ -475,7 +481,7 @@ export async function createMechanism({snapshot,bindVisuals,loadKinematics,dragM
    endDrag(){
     if(drag&&dragStart)activateMovedDrives(dragStart);
     drag=null;dragStart=undefined;},
-   reset(){drag=null;dragStart=undefined;playing=false;activeDrives.clear();for(const record of joints.values())if(record.initialRotation)setRawRotation(record,record.initialRotation);else if(record.dof!==null)record.joint.setDoFValue(record.dof,record.initial*record.sign*(record.angular?Math.PI/180:1));updatePoses();binding.reset();},
+   reset(){drag=null;dragStart=undefined;playing=false;activeDrives.clear();poseTargets.clear();for(const record of joints.values())if(record.initialRotation)setRawRotation(record,record.initialRotation);else if(record.dof!==null)record.joint.setDoFValue(record.dof,record.initial*record.sign*(record.angular?Math.PI/180:1));updatePoses();binding.reset();},
    dispose(){if(disposed)return;this.reset();disposed=true;},
   };
  }catch(error){visuals?.reset();throw error;}
