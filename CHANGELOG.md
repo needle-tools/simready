@@ -1,60 +1,176 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 – 2026-12-17 – Hold a pose and drag driven sliders
 
-- Keep joints free to move in depth during screen-space point dragging. Turning a head or tool no longer pulls parent joints to maintain a fixed depth.
-- Drag rigid parts of a skinned glTF through the standard SimReady pointer controls.
-- Roll a hinge seen edge-on with the pointer instead of flipping its angle where the pointer crosses the axis. `bindPointerDrag` passes the drag plane's normal to `beginDrag(path, point, {normal})`; callers without one keep the previous mapping.
-- Move joints with authored drives toward their drive targets in kinematic mode through `mechanism.update(dt)`, within each drive's force limit. A driven joint you pose by dragging or with `setJointValue()` keeps that pose as its drive target until `reset()`.
-- Point dragging moves lighter joints first, by the mass each joint carries. This uses the Needle fork of closed-chain-ik; with upstream closed-chain-ik, point dragging keeps its previous behavior.
-- Drag casters and other joint chains past their reach without the pose jumping between nearly equal solutions.
-- Compute each body's mass, center of mass and principal inertia from its colliders and authored values with `computeMassProperties(snapshot)`, following USD's precedence. Rapier interaction mode uses these masses instead of a unit mass.
+### Added
 
-- Report the draggable part under an idle pointer through `bindPointerDrag({onHoverChange})`, and add `canDrag(path)` to mechanisms and simulations. **Breaking:** the binding no longer sets the element's cursor while dragging; hosts style cursors from `onHoverChange` and `onDraggingChange`.
+- Pose a robot arm or gripper and keep it there with `createMechanism({driveBehavior: 'hold-pose'})`. Dragging or calling `setJointValue()` sets the drive target until `reset()`. The default `'authored'` mode uses the asset's drive targets.
 
-- Share schema validation between the reader and writer for runtime physics and semantic labels.
+### Fixed
 
-- Preserve compound trigger membership during node reordering and write mesh collider references in the Khronos glTF physics draft format.
+- Move a driven slider against a fixed base in simulation even when you grab it off-center.
+- Keep closed linkages on their assembly branch during quick drags. Pull a steam engine through dead center and reverse direction without regrabbing.
 
-- Preserve authored full-revolution joint references through manipulation, simulation and the glTF runtime descriptor.
-- Remove the glTF Transform adapter entry point from the runtime package.
+## 2026-12-08 – Geared parts and PhysX joint couplings
 
-- Keep world-to-world joints in the runtime snapshot without creating a redundant constraint on the physics world's fixed body.
+### Changed
 
-- Cook convex-decomposition collision meshes independently of their local origin and coordinate scale, preserving their original size and mass frame.
-- Repair invalid convex-decomposition faces from the original hull vertices so thin collision parts remain usable without dropping shapes or filling cavities.
-- Retain two-point decomposition hulls as exact zero-thickness segments rather than rejecting the entire compound.
-- Use convex compounds for dynamic triangle meshes in Rapier, retaining concavity, collision settings and authored mass properties. Static surfaces retain their triangle meshes; snapshots and exported collision geometry remain unchanged.
+- Author USD mimic couplings with `PhysxMimicJointAPI`. `decodeUsdJointMetadata()` reads the reference joint, gearing and offset from the PhysX schema.
 
-- Preserve per-body gravity and explicit continuous-collision choices in snapshots and both physics adapters.
+### Fixed
 
-- Manipulate spherical joints with quaternion controls and pointer dragging, including swing limits and reversed attachments.
-- Preserve authored rest poses for inconsistent joint frames while keeping hard travel limits. Report these visual-binding adaptations separately; strict frame validation remains available.
+- Keep geared-down parts under the pointer during quick drags, including an hour hand that turns at 1/12 of its driver.
 
-- Simulate authored convex-decomposition meshes as concave compounds, preserving cavities and contact geometry.
-- Treat PhysX maximum-float joint breaking thresholds as unbounded, including glTF unit conversion; finite thresholds still require backend breakage support.
+## 2026-12-03 – IK and FK for articulated mechanisms
 
+### Added
+
+- Switch between IK and FK on the same mechanism. Pass `jointOnly: true` to `beginDrag()` to move one joint, or pass `jointPath` to grab a specific joint directly.
+
+### Changed
+
+- Use the pointer ray for screen-space IK so the grabbed surface stays under the cursor as its depth changes.
+- Solve spherical joints alongside hinges and sliders in point IK while respecting authored swing limits.
+- Drag closed mechanisms from a picked point. The solver compares poses that satisfy the linkage before moving it toward the pointer.
+
+## 2026-12-01 – Spatial grabs and authored springs
+
+### Added
+
+- Grab articulated parts with Needle Engine spatial pointers.
+
+### Changed
+
+- Let point drags move in depth. Turning a head or tool allows the upstream joints to move as the nearer joint reaches its limit.
+- Engage authored position springs after posing a joint. Call `mechanism.update(dt)` to advance driven joints toward their authored targets within their drive force limits.
+
+### Fixed
+
+- Keep the pointer on its grab point when dragging coupled gripper jaws.
+
+## 2026-11-30 – Joint helpers and Deno support
+
+### Added
+
+- Size joint helpers in mechanism units.
+
+### Fixed
+
+- Import mass properties helpers in Deno.
+- Accept USD precision when validating the authored rest pose of a multi-turn mimic joint.
+
+## 2026-11-25 – Mass-aware grabs and skinned assets
+
+### Added
+
+- Drag rigid parts of a skinned glTF through the SimReady pointer controls.
+- Calculate mass, center of mass and principal inertia with `computeMassProperties(snapshot)`. The calculation follows USD precedence for authored values and collider geometry.
+
+### Changed
+
+- Prefer lighter joints during point dragging, based on the mass each joint carries. This behavior requires Needle's build of `closed-chain-ik`.
+- Use the computed mass properties for Rapier interaction mode.
+- Omit redundant defaults in SimReady glTF exports.
+
+### Fixed
+
+- Keep casters and other joint chains steady when you drag beyond their reach.
+- Let a point grab continue moving along a joint limit.
+- Keep an edge-on hinge turning as the pointer crosses its axis. `bindPointerDrag` supplies the drag-plane normal to `beginDrag(path, point, {normal})`.
+
+## 2026-11-21 – Draggable surfaces and glTF interoperability
+
+### Added
+
+- Drag a point on an articulated surface in Three.js while the mechanism respects its joint constraints.
+- Inspect the draggable part under an idle pointer with `bindPointerDrag({onHoverChange})` and query it with `canDrag(path)`. **Breaking change.** Hosts now set the cursor using `onHoverChange` and `onDraggingChange`.
+- Load glTF assets with optional SimReady metadata without bundling the optional IK solver.
+
+### Changed
+
+- Write mesh collider references in the Khronos glTF physics draft format.
+- Removed the glTF Transform adapter entry point from the runtime package.
+
+### Fixed
+
+- Load the base glTF scene when its optional SimReady metadata is incompatible.
+- Preserve compound trigger membership when glTF nodes are reordered.
+- Preserve authored full revolutions through joint manipulation, simulation and glTF export.
+
+## 2026-11-16 – Concave collision geometry in motion
+
+### Changed
+
+- Use convex compounds for dynamic triangle meshes in Rapier to preserve concavity, collision settings and authored mass properties. Static surfaces still use triangle meshes. Snapshots and glTF exports retain the authored collider geometry.
+- Store physics and semantic labels in the NEEDLE_simready runtime contract. The reader and writer validate them against the same schema.
+
+### Fixed
+
+- Cook convex-decomposition meshes consistently across local origins and coordinate scales while preserving size and mass frame.
+- Recover invalid convex-decomposition faces from the original hull vertices to retain thin parts and cavities.
+- Preserve two-point decomposition hulls as zero-thickness segments in compounds.
+- Preserve world-to-world joints in snapshots without adding redundant constraints to the world's fixed body.
+
+## 2026-11-15 – Spherical joints and precise collider data
+
+### Added
+
+- Pose spherical joints with quaternion controls and pointer dragging, including swing limits and reversed attachments.
+- Preserve per-body gravity, damping and continuous collision detection settings in snapshots and both physics adapters.
+- Preserve large glTF semantic arrays exactly in typed buffers.
+
+### Fixed
+
+- Preserve authored rest poses when joint frames disagree while enforcing joint limits. Visual-binding adaptations are reported separately, and strict frame validation remains available.
+- Preserve valid hinges and sliders when a fixed attachment has inconsistent frames. Manipulation retains the attachment's authored rest offset.
 - Preserve mechanical clearances in large SDF-source collision meshes without increasing the cooking grid for small parts.
-- Keep valid hinges and sliders usable when a fixed attachment has inconsistent frames; manipulation preserves the attachment's authored rest offset and reports the mismatch.
-- Improve contacts between thin SDF-source collision meshes without changing their geometry or mass.
-- Preserve body damping in snapshots and both physics adapters. Pointer grabs damp sideways motion and no longer inject cursor-jump velocities; release restores the body's damping and retains its momentum.
-- Create Needle Engine dynamics with Engine's `physics.createAsset`. SimReady describes shapes, mass properties, joints, drives, articulations and collision filters; Engine creates the physics objects and their components. Requires a Needle Engine version with `physics.createAsset`.
-- Key Needle collider components by collider path. Needle asset bodies expose pose and velocity methods instead of raw Rapier bodies, and `world.capabilities` reports backend support.
-- Share snapshot interpretation and playback controls between the standalone Rapier and Needle adapters.
-- Simulate mimic joints: the follower is driven toward the leader's position after each step. Assets with mimic joints no longer count as unsupported.
+- Improve contacts between thin decomposed collision meshes while preserving their geometry and mass.
+- Damp sideways motion during pointer grabs and prevent cursor jumps from injecting velocity. Releasing a grab restores the body's damping and retains its momentum.
+- Treat PhysX maximum-float joint break thresholds as unbounded during simulation and glTF unit conversion.
+- Preserve glTF texture rotation and nonuniform scale in Three.js.
+
+## 2026-11-06 – Multi-turn joints and USD export
+
+### Added
+
+- Encode and decode PhysX mimic couplings in USD. USD export also writes articulation topology and measured joint rest states.
+
+### Fixed
+
+- Keep multi-turn joint values continuous across the angle seam during posing, simulation and reset. Preserve authored hard stops.
+
+## 2026-11-05 – SimReady glTF and Needle physics assets
+
+### Added
+
+- Specify NEEDLE_simready with JSON Schemas and renderable glTF and GLB examples. Export collision geometry, joint limits, drives and mimic couplings in glTF coordinates and SI units.
+- Simulate mimic joints. The follower tracks the leader after each physics step.
 - Pass joint break thresholds and spherical cone limits to backends that support them.
 
-## 0.1.0
+### Changed
 
-- Specify the NEEDLE_simready glTF extension with JSON Schemas, examples and interoperability guidance.
+- Create Needle Engine dynamics through `physics.createAsset`. SimReady supplies shapes, mass properties, joints, drives, articulations and filters. Use a Needle Engine version that exposes this API.
+- Access Needle collider components by collider path and read asset body poses and velocities through their methods. Query backend support with `world.capabilities`.
+- Use the same physics snapshots and playback controls in standalone Rapier and Needle Engine.
 
-- Match TypeScript descriptors to runtime defaults and retain native Rapier types when creating simulations from glTF.
+### Fixed
+
+- Keep velocity-driven joints awake until their motors stop.
+
+## 2026-11-04 – Articulated assets in shared physics worlds
+
+### Added
+
+- Use SimReady under the MIT License.
 - Load SimReady glTF assets in Three.js and Needle Engine.
-- Run standalone or shared-world Rapier simulation in browsers and Node.js, including interaction with other Needle physics objects.
+- Run Rapier simulation in browsers and Node.js. Load assets into independent worlds or share a host's world so they can interact with each other and the host's physics objects.
 - Use the same joint controls and simulation with USD, glTF and code-created assets.
-- Simulate independently loaded assets together, with correct units and independent instances.
-- Support concave collision meshes, including SDF-authored meshes, while preserving cavities and collider mass properties.
-- Improve articulated assembly stability while preserving joint limits, drives and collision filtering.
-- Pause individual assets while others keep moving, retaining contacts and joints; resume their saved motion.
-- Keep object and instance picking accurate for fixed, kinematic and paused parts.
-- Display joint helpers and control motor targets without changing asset data.
+- Preserve units and independent instances when simulating assets loaded separately.
+- Simulate concave collision meshes, including SDF-authored geometry, while preserving cavities and collider mass properties.
+- Pause an asset while the rest of the world keeps moving. The asset retains its contacts and joints and resumes its saved motion.
+- Show joint helpers and control motor targets without changing asset data.
+
+### Fixed
+
+- Keep articulated assemblies stable while preserving joint limits, drives and collision filtering.
+- Preserve object and instance picking for fixed, kinematic and paused parts.

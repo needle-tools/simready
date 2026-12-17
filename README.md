@@ -1,91 +1,102 @@
 # @needle-tools/simready
 
-Load articulated glTF assets, manipulate joints, and simulate independently loaded assets in a shared world. The runtime also accepts physics descriptors from USD or code. It runs in browsers and Node.
+Bring NVIDIA SimReady assets from OpenUSD into Three.js and Needle Engine.
+Drag the end of a robot arm with inverse kinematics (IK), use forward kinematics
+(FK) to pose one joint, or simulate the assembly with gravity, contacts and motor
+forces. This [MIT-licensed](LICENSE.txt) runtime also works in Node.js and accepts
+physics descriptors created in JavaScript.
+
+## From NVIDIA SimReady to glTF
+
+NVIDIA SimReady builds on OpenUSD so an asset can describe how it moves and
+collides as well as how it looks. The SimReady Foundation specifies capabilities
+and profiles for authoring and validating assets. [NVIDIA SimReady overview](https://www.nvidia.com/en-us/glossary/simready/) · [SimReady Foundation](https://github.com/NVIDIA/simready-foundation)
+
+Needle USD Viewer can export a composed stage to GLB with joint limits,
+couplings, colliders and semantic labels. Needle's proposed
+`NEEDLE_simready` glTF extension carries that data and binds it to the parts
+in the glTF scene. Standard glTF viewers can render the visuals. Apps using
+this runtime can also pose and simulate the parts. [Extension specification](extensions/NEEDLE_simready/README.md)
+
+- Grab the end of an arm on NVIDIA's robotic system and see the joints work
+  together within their authored limits. Open it in Needle USD Viewer and
+  choose **Interact**. [Try the robotic system](https://usd-viewer.needle.tools/?file=https%3A%2F%2Fhuggingface.co%2Fdatasets%2Fnvidia%2Fsimready-assets%2Fresolve%2F4763fbfaa4f8e97658e68b57d01b4c86659e08b5%2Frobotic_system_a01%2Fsimready_usd%2Fsm_robotic_system_a01_01.usd&render=beauty&viewer=three)
+- Find source assets in NVIDIA's catalog. [SimReady Central](https://huggingface.co/spaces/nvidia/simready-central)
+- See how Needle USD Viewer and Mesh Baker convert and optimize assets while
+  preserving articulation. [SimReady at Needle](https://cloud.needle.tools/articles/simready-at-needle)
+
+## Install
+
+Install the GitHub source archive in your application.
 
 ```sh
-npm install @needle-tools/simready three
+npm install https://codeload.github.com/needle-tools/simready/tar.gz/refs/heads/main three
 ```
 
-Create one controller for an asset and keep it while the asset is in use. Choose
-joint posing for direct manipulation, or dynamics for gravity and contacts. The
-examples show these as alternatives; loading an asset does not start either one.
-
-## glTF extension specification
-
-The [NEEDLE_simready specification](extensions/NEEDLE_simready/README.md)
-defines the versioned data contract, glTF coordinates, semantic metadata,
-reference handling and related glTF extensions. It includes
-[JSON Schemas](extensions/NEEDLE_simready/schema/glTF.NEEDLE_simready.schema.json)
-and self-contained examples.
-See the [implementation notes](extensions/NEEDLE_simready/implementation.md)
-for SimReady Foundation capability mapping, current gaps and the glTF 2.1
-core-shape draft.
-
-The [USD export guide](docs/usd-export.md) covers converting a composed stage,
-preserving its simulation data, and loading the result in a glTF application.
-
-The [USD coupling codec and articulation planner](docs/usd-metadata.md) author official
-PhysX mimic schemas and explicit articulation topology without a USD runtime dependency.
+Choose one controller per asset. Use a mechanism for direct joint posing or a
+simulation for gravity, contacts and motor forces. Loading leaves the asset at
+its authored rest pose until you create a controller.
 
 ## Three.js
 
-Register the extension on your `GLTFLoader` before loading a SimReady GLB. In an
-existing Three.js application, `scene` below is your render scene:
+Serve the bundled [hinged-panel.glb](extensions/NEEDLE_simready/examples/hinged-panel.glb)
+at `/hinged-panel.glb` in your Three.js app. Register the SimReady extension
+before loading it.
 
 ```js
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {registerSimreadyLoader, getSimreadyRuntime} from '@needle-tools/simready/gltf';
 
-const asset = await registerSimreadyLoader(new GLTFLoader()).loadAsync('/assembly.glb');
+const asset = await registerSimreadyLoader(new GLTFLoader()).loadAsync('/hinged-panel.glb');
 scene.add(asset.scene);
 const runtime = getSimreadyRuntime(asset);
-```
+if (!runtime) throw new Error('Expected SimReady physics data in hinged-panel.glb');
 
-For SimReady assets, the loader bounds concurrent image reads so large embedded
-atlases do not exhaust the browser's Blob memory quota. Image failures retain
-Three.js's normal error reporting.
-
-For joint posing, create a mechanism once:
-
-```js
 const mechanism = await runtime.createMechanism();
-mechanism.setJointValue('/Assembly/Hinge', 45);
+mechanism.setJointValue('/Cabinet/Hinge', 45);
 ```
 
-Loading preserves the resting pose and starts no solver. Kinematics loads on demand and handles limits, fixed attachments, mimic relationships and closed linkages. Hinge controls use degrees; slider controls use metres.
+Kinematics loads on demand and handles limits, fixed attachments, mimic
+relationships and closed linkages. Hinge controls use degrees. Sliders in glTF
+assets use metres.
 
 During manipulation, fixed attachments retain their authored rest offset. Inconsistent fixed-joint frames produce a warning without blocking valid movable joints. Dynamics continues to use the authored constraint frames.
 
-Use the joint paths stored in your asset; `/Assembly/Hinge` and `/Assembly/Slide`
-are examples. `runtime.snapshot` contains the bodies, colliders and joints in glTF metres and radians, and
-`runtime.semantics` contains defined semantic labels attached to exported identities.
-The interchange contract contains converted physics, visual bindings and semantic labels.
+Use the joint paths stored in your asset. `runtime.snapshot` contains the bodies,
+colliders and joints in glTF metres and radians. `runtime.semantics` contains
+semantic labels attached to exported identities.
 
-For dynamics without an existing physics host, install Rapier:
+The loader bounds concurrent embedded image reads to stay within browser Blob
+memory limits and reports image failures through Three.js.
+
+### Simulate with Rapier
+
+For dynamics outside a physics host, install Rapier.
 
 ```sh
 npm install @dimforge/rapier3d-compat
 ```
 
-Initialize it once, then attach the loaded asset to a world. This is the dynamics
-alternative to creating a mechanism:
+Continue from the posing example. Dispose the mechanism, initialize Rapier and
+attach the loaded asset to a world.
 
 ```js
 import R from '@dimforge/rapier3d-compat';
 import {createSimulationWorld} from '@needle-tools/simready/rapier';
 
+mechanism.dispose();
 await R.init();
 const world = createSimulationWorld({rapier: R});
-const assembly = await runtime.createSimulation({world, id: 'assembly'});
+const assembly = await runtime.createSimulation({world, id: 'cabinet'});
 
 // Advance the shared world from your fixed-step loop.
 world.step(1 / 120);
-assembly.setJointTarget('/Assembly/Slide', {position: .3});
 ```
 
 Meshes update when the world steps. Attach additional assets with their own IDs
-to get contacts between them. The application still owns the Three.js scene,
-geometries, materials and textures.
+to get contacts between them. For assets with authored drives, use
+`assembly.setJointTarget(path, {position})` to update a motor target. Your
+application owns the Three.js scene, geometries, materials and textures.
 
 Body snapshots accept nonnegative `linearDamping` and `angularDamping` rates in
 inverse seconds. Explicit zero means no damping. During a physics drag, the
@@ -241,12 +252,23 @@ bindings. It preserves each visual's initial offset from its owning body.
 
 ## Dragging articulated parts
 
-Enable point dragging to pose an articulated chain by grabbing its surface. Picking a lamp shade can move both the shoulder and the elbow. The point solver biases open chains toward lighter joints using `computeMassProperties`. When the grab involves a mimic joint or a closed loop, the solver uses the mechanism's independent joint coordinates and checks the loop before applying each pose. Authored position drives take over after release. The default `dragMode` is `'joint'` for applications that drive one coordinate at a time. See [kinematic posing](docs/kinematic-posing.md).
+Use point IK to pose a joint chain from its surface. Dragging a robot gripper
+can move the shoulder, elbow and wrist together. The point solver favors lighter
+joints in open chains and respects mimic couplings and loop constraints. To use
+FK, pass `jointOnly: true` to isolate the joint that drives a part, or pass
+`jointPath` to grab a specific joint.
+
+This example holds poses after release. Use `driveBehavior: 'authored'` (the
+default) to let driven joints settle toward their authored targets. See the
+[kinematic posing guide](docs/kinematic-posing.md).
 
 ```js
 import {bindPointerDrag} from '@needle-tools/simready/three';
 
-const mechanism = await runtime.createMechanism({dragMode: 'point'});
+const mechanism = await runtime.createMechanism({
+  dragMode: 'point',
+  driveBehavior: 'hold-pose',
+});
 mechanism.play();
 let hovering = false, dragging = false;
 const updateCursor = () => {
@@ -274,7 +296,10 @@ The adapter raycasts the nearest visible surface and respects instance bindings.
 
 For point IK, `bindPointerDrag` passes `{normal, screenSpace: true}` so joints can move in depth while following the cursor across the view. Custom 2D bindings can pass the same options to `beginDrag`.
 
-To let users switch to FK without resetting the mechanism, pass `jointOnly: true` in the pick result or in the options to `beginDrag`. A pick result with `jointPath` drives that exact joint, such as when the pointer hits a helper from `createJointHelpers`. Both respect the joint's limits and its mimic or closed-loop constraints. For a direct joint pick, `onHoverChange` reports the joint path.
+Custom pick results and `beginDrag` options accept `jointOnly` and `jointPath`,
+so hosts can switch to FK on the same controller. For example, return a
+`jointPath` when the pointer hits a helper from `createJointHelpers`.
+`onHoverChange` then reports that joint path.
 
 In a Needle Engine XR session, use `bindNeedleXRDrag` from `@needle-tools/simready/needle` with `{context, controller: mechanism, root: mechanism.root}`. It follows the spatial pointer's world-space ray at the grabbed surface's depth. Pass a `pick` callback for host-specific picking and dispose the binding when unloading the asset. Other XR hosts can pass local tracked points directly to `beginDrag`, `moveDrag` and `endDrag`.
 
@@ -288,14 +313,13 @@ pointer interaction. `endDrag()` finishes a gesture without destroying the
 mechanism. `play()` enables dragging; `pause()` stops dragging while keeping the
 controller available.
 
-Posing starts at the authored rest pose. Releasing a grab or changing a joint value
-engages the authored position springs of the joints that moved, including joints
-moved by a linkage. Joints without a spring keep their set pose.
-`mechanism.update(dt)` advances those springs while nothing is held and returns
-whether any joint moved. Each spring uses the inertia its joint carries, the drive's
-force limit and the body's damping. `reset()` restores the authored rest pose and
-returns the springs to idle. [Kinematic posing](docs/kinematic-posing.md) describes
-the behavior in more detail.
+Releasing a grab or changing a joint value engages the position springs of the
+joints that moved, including joints moved by a linkage. In `'hold-pose'` mode,
+the new pose becomes the drive target. Joints without a spring keep their set
+pose. Call `mechanism.update(dt)` to advance the springs while nothing is held.
+It returns whether any joint moved. Each spring uses the joint's effective
+inertia, the drive's force limit and the body's damping. `reset()` restores the
+authored rest pose and clears the pose targets.
 
 Dispose a controller when unloading or replacing its asset, or when changing
 that asset from joint posing to dynamics. Both controllers move the same parts,
@@ -374,8 +398,30 @@ Unsupported features reject by default; `allowPartial: true` returns diagnostics
 Simulation and motor targets do not modify authored data. Custom async visual
 bindings must check their abort signal after each await before accessing bodies.
 
+## glTF extension specification
+
+The [NEEDLE_simready specification](extensions/NEEDLE_simready/README.md)
+defines the versioned data contract, glTF coordinates, semantic metadata,
+reference handling and related glTF extensions. It includes
+[JSON Schemas](extensions/NEEDLE_simready/schema/glTF.NEEDLE_simready.schema.json)
+and self-contained examples.
+See the [implementation notes](extensions/NEEDLE_simready/implementation.md)
+for SimReady Foundation capability mapping, current gaps and the glTF 2.1
+core-shape draft.
+
+The [USD export guide](docs/usd-export.md) covers converting a composed stage,
+preserving its simulation data, and loading the result in a glTF application.
+
+The [USD coupling codec and articulation planner](docs/usd-metadata.md) author official
+PhysX mimic schemas and explicit articulation topology without a USD runtime dependency.
+
 ## Development
 
-`npm run build:types` checks the JavaScript and generates package declarations.
-Commit the generated types with source changes; `prepack` rebuilds them.
-Run `npm test` for the runtime and `npm run test:types` for packed TypeScript consumers.
+Use Node.js 24 and run `npm ci` in the checkout.
+
+- `npm test` runs the runtime tests.
+- `npm run test:types` checks TypeScript consumers against the packed package.
+- `npm run build:types` checks the JavaScript and generates declarations. Commit
+  declaration changes with their source changes. The pack step regenerates them.
+
+See the [changelog](CHANGELOG.md) for recent changes.

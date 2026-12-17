@@ -1,6 +1,6 @@
 {
   "name": "@needle-tools/simready",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "SimReady mechanisms, simulation and glTF integration for browser and headless applications",
   "type": "module",
   "sideEffects": false,
